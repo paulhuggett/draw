@@ -1,0 +1,71 @@
+name: Pico
+
+# Builds the draw library, the ST7789 display driver, and its demo and test
+# programs for the Raspberry Pi Pico 2 (RP2350) using the Pico SDK.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build for Pico 2
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_DIR: build_pico
+      PICO_SDK_VERSION: 2.3.1
+      PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
+      ARM_TOOLCHAIN_VERSION: 14.2.rel1
+      ARM_TOOLCHAIN_SHA256: 62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Install the Arm GNU Toolchain
+        env:
+          ARCHIVE: arm-gnu-toolchain-${{ env.ARM_TOOLCHAIN_VERSION }}-x86_64-arm-none-eabi
+        run: |
+          curl --proto '=https' --fail --silent --show-error --location \
+            "https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_TOOLCHAIN_VERSION}/binrel/${ARCHIVE}.tar.xz" \
+            --output "${RUNNER_TEMP}/${ARCHIVE}.tar.xz"
+          echo "${ARM_TOOLCHAIN_SHA256}  ${RUNNER_TEMP}/${ARCHIVE}.tar.xz" | sha256sum --check
+          tar -xJf "${RUNNER_TEMP}/${ARCHIVE}.tar.xz" -C "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/${ARCHIVE}/bin" >> "$GITHUB_PATH"
+
+      - name: Get the Pico SDK
+        run: |
+          git clone --depth 1 --branch "${PICO_SDK_VERSION}" https://github.com/raspberrypi/pico-sdk.git "${PICO_SDK_PATH}"
+          # TinyUSB is the only submodule needed (for stdio over USB).
+          git -C "${PICO_SDK_PATH}" submodule update --init --depth 1 lib/tinyusb
+
+      - name: Configure
+        run: |
+          arm-none-eabi-gcc --version
+          cmake -S pico -B "${BUILD_DIR}" -G Ninja \
+                -D CMAKE_BUILD_TYPE=Release \
+                -D PICO_SDK_PATH="${PICO_SDK_PATH}"
+
+      - name: Build
+        run: cmake --build "${BUILD_DIR}"
+
+      - name: Check the firmware images exist
+        run: ls -l "${BUILD_DIR}"/*.uf2 "${BUILD_DIR}"/*.elf

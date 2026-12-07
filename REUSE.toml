@@ -5,6 +5,7 @@ path = [
   ".github/**/*",
   ".codacy.yaml",
   "README.md",
+  "pico/README.md",
   "demo/expected.json",
   "lib/font/sans_font/**/*"
 ]
@@ -19,3 +20,8 @@ SPDX-FileCopyrightText = [
   "Copyright (C) 2006 Nicko van Someren <nicko@nicko.org>"
 ]
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "pico/pico_sdk_import.cmake"
+SPDX-FileCopyrightText = "Copyright 2020 (c) 2020 Raspberry Pi (Trading) Ltd."
+SPDX-License-Identifier = "BSD-3-Clause"
