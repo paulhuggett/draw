@@ -95,14 +95,70 @@ void draw_background(draw::rgba_bitmap& bm, draw::glyph_cache& gc) {
   bm.frame_rect({.top = 108, .left = 0, .bottom = 215, .right = frame_width - 1}, pen(white));
 }
 
+/// A square ball that bounces around inside an arena.
+class ball {
+public:
+  /// Erases the ball, moves it one step, and draws it again. The bitmap's dirty area grows to
+  /// cover both positions so only that region is sent to the display.
+  void step(draw::rgba_bitmap& bm) {
+    bm.paint_rect(this->bounds(), pen(black));
+    bounce(pos_.x, velocity_.x, arena.left, arena.right);
+    bounce(pos_.y, velocity_.y, arena.top, arena.bottom);
+    bm.paint_rect(this->bounds(), pen(orange));
+  }
+
+private:
+  static constexpr rect arena{.top = 109, .left = 1, .bottom = 214, .right = frame_width - 2};
+  static constexpr coordinate size = 16;
+
+  /// Moves along one axis, reversing direction on reaching either edge of the arena.
+  static void bounce(coordinate& pos, coordinate& velocity, coordinate const low, coordinate const high) {
+    pos += velocity;
+    if (pos <= low || pos + size - 1 >= high) {
+      velocity = static_cast<coordinate>(-velocity);
+      pos = std::clamp(pos, low, static_cast<coordinate>(high - size + 1));
+    }
+  }
+
+  [[nodiscard]] constexpr rect bounds() const noexcept {
+    return {.top = pos_.y,
+            .left = pos_.x,
+            .bottom = static_cast<coordinate>(pos_.y + size - 1),
+            .right = static_cast<coordinate>(pos_.x + size - 1)};
+  }
+
+  point pos_{.x = 20, .y = 130};
+  point velocity_{.x = 3, .y = 2};
+};
+
+/// Shows the frame rate and the longest time taken to update the display, both on the
+/// display and over stdio.
+void show_stats(draw::rgba_bitmap& bm, draw::glyph_cache& gc, st7789& display, unsigned const frames,
+                std::int64_t const max_update_us) {
+  std::array<char, 64> buffer{};
+  auto const append = [&buffer](char* out, std::string_view const s) {
+    return std::copy_n(s.data(), std::min(s.size(), static_cast<std::size_t>(buffer.end() - out)), out);
+  };
+  auto* out = append(buffer.data(), "fps: ");
+  out = std::to_chars(out, buffer.end(), frames).ptr;
+  out = append(out, "  update: ");
+  out = std::to_chars(out, buffer.end(), max_update_us).ptr;
+  out = append(out, " \u{B5}s");
+  bm.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
+  draw::draw_string(bm, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
+                    {.x = 8, .y = 220}, white, black);
+  display.update(bm);
+  std::printf("fps: %u, longest update: %lld us (SPI %u Hz)\n", frames, static_cast<long long>(max_update_us),
+              display.baudrate());
+}
+
 }  // end anonymous namespace
 
 int main() {
   stdio_init_all();
 
   // Static storage rather than the (small) stack: the frame buffer alone is 225 KiB.
-  static std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)>
-      frame_store;
+  static std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)> frame_store;
   static std::array<std::byte, draw::glyph_cache::get_size(draw::all_fonts)> glyph_cache_store;
 
   st7789 display{st7789::config{}};
@@ -114,65 +170,26 @@ int main() {
   draw_background(bitmap, gc);
   display.refresh(bitmap);
 
-  constexpr rect arena{.top = 109, .left = 1, .bottom = 214, .right = frame_width - 2};
-  constexpr coordinate ball_size = 16;
-  point pos{.x = 20, .y = 130};
-  point velocity{.x = 3, .y = 2};
-
   // Run at (up to) 60 frames per second.
   constexpr auto frame_period_us = std::int64_t{1'000'000 / 60};
   auto next_frame = get_absolute_time();
   auto last_report = next_frame;
   auto frames = 0U;
   auto max_update_us = std::int64_t{0};
+  ball b;
   for (;;) {
     sleep_until(next_frame);
     next_frame = delayed_by_us(next_frame, frame_period_us);
 
-    // Erase the ball from its old position, move it, and draw it again. The bitmap's
-    // dirty area grows to cover both positions so only that region is sent to the display.
-    bitmap.paint_rect({.top = pos.y,
-                       .left = pos.x,
-                       .bottom = static_cast<coordinate>(pos.y + ball_size - 1),
-                       .right = static_cast<coordinate>(pos.x + ball_size - 1)},
-                      pen(black));
-    pos.x += velocity.x;
-    pos.y += velocity.y;
-    if (pos.x <= arena.left || pos.x + ball_size - 1 >= arena.right) {
-      velocity.x = static_cast<coordinate>(-velocity.x);
-      pos.x = std::clamp(pos.x, arena.left, static_cast<coordinate>(arena.right - ball_size + 1));
-    }
-    if (pos.y <= arena.top || pos.y + ball_size - 1 >= arena.bottom) {
-      velocity.y = static_cast<coordinate>(-velocity.y);
-      pos.y = std::clamp(pos.y, arena.top, static_cast<coordinate>(arena.bottom - ball_size + 1));
-    }
-    bitmap.paint_rect({.top = pos.y,
-                       .left = pos.x,
-                       .bottom = static_cast<coordinate>(pos.y + ball_size - 1),
-                       .right = static_cast<coordinate>(pos.x + ball_size - 1)},
-                      pen(orange));
+    b.step(bitmap);
     auto const start = get_absolute_time();
     display.update(bitmap);
     max_update_us = std::max(max_update_us, absolute_time_diff_us(start, get_absolute_time()));
     ++frames;
 
-    // Once a second show the frame rate and the longest time taken to update the display.
+    // Once a second, report the frame rate and update time.
     if (auto const now = get_absolute_time(); absolute_time_diff_us(last_report, now) >= 1'000'000) {
-      std::array<char, 64> buffer{};
-      auto const append = [&buffer](char* out, std::string_view const s) {
-        return std::copy_n(s.data(), std::min(s.size(), static_cast<std::size_t>(buffer.end() - out)), out);
-      };
-      auto* out = append(buffer.data(), "fps: ");
-      out = std::to_chars(out, buffer.end(), frames).ptr;
-      out = append(out, "  update: ");
-      out = std::to_chars(out, buffer.end(), max_update_us).ptr;
-      out = append(out, " \u{B5}s");
-      bitmap.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
-      draw::draw_string(bitmap, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
-                        {.x = 8, .y = 220}, white, black);
-      display.update(bitmap);
-      std::printf("fps: %u, longest update: %lld us (SPI %u Hz)\n", frames, static_cast<long long>(max_update_us),
-                  display.baudrate());
+      show_stats(bitmap, gc, display, frames, max_update_us);
       frames = 0U;
       max_update_us = 0;
       last_report = now;
