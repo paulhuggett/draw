@@ -104,6 +104,13 @@ mono_bitmap glyph_cache::render(font const& f, char32_t const code_point, std::s
       }
     }
 
+    if (x < width) {
+      // The final byte of the row is only partly used and its bits are only ever set below.
+      // Clear it first so that nothing remains of a glyph that previously used this store.
+      auto const dest_index = y * bitmap.stride() + (x / 8U);
+      assert(dest_index < bitmap_store.size() && "The destination byte is not within the bitmap store");
+      bitmap_store[dest_index] = std::byte{0U};
+    }
     for (; x < width; ++x) {
       auto const src_index = (x * f.height) + (y / 8U);
       assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");

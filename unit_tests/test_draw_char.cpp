@@ -39,6 +39,9 @@
 #include "draw/types.hpp"
 
 // Standard library
+#include <functional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 // Google test/mock
@@ -206,6 +209,46 @@ TEST(DrawChar, RGBATarget) {
   EXPECT_THAT(bitmap.store(), testing::ElementsAreArray(expected));
   EXPECT_EQ(bitmap.dirty(), gc.get(font, character).bounds());
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 15, .right = 10}));
+}
+
+/// Returns true if the pixel at (x, y) of a monochrome bitmap is set.
+bool pixel(draw::mono_bitmap const& bm, unsigned const x, unsigned const y) {
+  auto const byte = bm.store()[(y * bm.stride()) + (x / 8U)];
+  return (byte & (std::byte{0x80U} >> (x % 8U))) != std::byte{0U};
+}
+
+/// Returns the glyph as rows of '#' and '.' so that a mismatch is easy to see.
+std::vector<std::string> rows(draw::mono_bitmap const& bm) {
+  std::vector<std::string> result;
+  for (auto y = 0U; y < bm.height(); ++y) {
+    std::string row;
+    for (auto x = 0U; x < bm.width(); ++x) {
+      row += pixel(bm, x, y) ? '#' : '.';
+    }
+    result.push_back(std::move(row));
+  }
+  return result;
+}
+
+// Once the cache is full, a slot that held one glyph is reused for another. The newly
+// rendered glyph must not contain any pixels left over from the slot's previous occupant.
+TEST(DrawChar, ReusedCacheSlotIsClean) {
+  std::vector shared_store{draw::glyph_cache::get_size(draw::all_fonts), std::byte{0U}};
+  draw::glyph_cache shared{draw::all_fonts, shared_store};
+
+  // Enough different glyphs to force the cache to evict and reuse its slots.
+  constexpr std::u32string_view text = U"ST7789 240x240 on Pico 2 fps: 61 update: 160 us WMm@#%&";
+  for (auto pass = 0U; pass < 2U; ++pass) {
+    for (auto const& font : {std::cref(draw::sans16), std::cref(draw::sans32)}) {
+      for (auto const c : text) {
+        // A glyph rendered into a brand new (zeroed) cache is the reference.
+        std::vector fresh_store{draw::glyph_cache::get_size(draw::all_fonts), std::byte{0U}};
+        draw::glyph_cache fresh{draw::all_fonts, fresh_store};
+        EXPECT_EQ(rows(shared.get(font, c)), rows(fresh.get(font, c)))
+            << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
+      }
+    }
+  }
 }
 
 }  // end anonymous namespace
