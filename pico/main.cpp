@@ -55,18 +55,15 @@ namespace {
 constexpr auto frame_width = st7789::width;
 constexpr auto frame_height = st7789::height;
 
-std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)> frame_store;
-std::array<std::byte, draw::glyph_cache::get_size(draw::all_fonts)> glyph_cache_store;
-
 constexpr rgba black{.r = 0x00, .g = 0x00, .b = 0x00};
 constexpr rgba white{.r = 0xFF, .g = 0xFF, .b = 0xFF};
 constexpr rgba orange{.r = 0xFF, .g = 0x80, .b = 0x00};
 
-constexpr draw::rgba_pen pen(rgba const& c) noexcept {
+[[nodiscard]] constexpr draw::rgba_pen pen(rgba const& c) noexcept {
   return {.pat = draw::black, .foreground = c, .background = c};
 }
 
-std::u8string_view as_u8(std::string_view const s) noexcept {
+[[nodiscard]] std::u8string_view as_u8(std::string_view const s) noexcept {
   return {reinterpret_cast<char8_t const*>(s.data()), s.size()};
 }
 
@@ -102,6 +99,11 @@ void draw_background(draw::rgba_bitmap& bm, draw::glyph_cache& gc) {
 
 int main() {
   stdio_init_all();
+
+  // Static storage rather than the (small) stack: the frame buffer alone is 225 KiB.
+  static std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)>
+      frame_store;
+  static std::array<std::byte, draw::glyph_cache::get_size(draw::all_fonts)> glyph_cache_store;
 
   st7789 display{st7789::config{}};
   display.init();
@@ -164,7 +166,7 @@ int main() {
       out = std::to_chars(out, buffer.end(), frames).ptr;
       out = append(out, "  update: ");
       out = std::to_chars(out, buffer.end(), max_update_us).ptr;
-      out = append(out, " \u00B5s");
+      out = append(out, " \u{B5}s");
       bitmap.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
       draw::draw_string(bitmap, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
                         {.x = 8, .y = 220}, white, black);

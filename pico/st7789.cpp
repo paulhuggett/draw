@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
@@ -40,37 +41,33 @@
 namespace {
 
 // ST7789 command codes.
-enum : std::uint8_t {
-  swreset = 0x01,  // Software reset
-  slpin = 0x10,    // Sleep in
-  slpout = 0x11,   // Sleep out
-  noron = 0x13,    // Normal display mode on
-  invoff = 0x20,   // Display inversion off
-  invon = 0x21,    // Display inversion on
-  dispon = 0x29,   // Display on
-  caset = 0x2A,    // Column address set
-  raset = 0x2B,    // Row address set
-  ramwr = 0x2C,    // Memory write
-  madctl = 0x36,   // Memory data access control
-  colmod = 0x3A,   // Interface pixel format
-};
+constexpr std::uint8_t swreset = 0x01;  // Software reset
+constexpr std::uint8_t slpin = 0x10;    // Sleep in
+constexpr std::uint8_t slpout = 0x11;   // Sleep out
+constexpr std::uint8_t noron = 0x13;    // Normal display mode on
+constexpr std::uint8_t invoff = 0x20;   // Display inversion off
+constexpr std::uint8_t invon = 0x21;    // Display inversion on
+constexpr std::uint8_t dispon = 0x29;   // Display on
+constexpr std::uint8_t caset = 0x2A;    // Column address set
+constexpr std::uint8_t raset = 0x2B;    // Row address set
+constexpr std::uint8_t ramwr = 0x2C;    // Memory write
+constexpr std::uint8_t madctl = 0x36;   // Memory data access control
+constexpr std::uint8_t colmod = 0x3A;   // Interface pixel format
 
 // MADCTL bits.
-enum : std::uint8_t {
-  madctl_my = 0x80,   // Row address order
-  madctl_mx = 0x40,   // Column address order
-  madctl_mv = 0x20,   // Row/column exchange
-  madctl_bgr = 0x08,  // BGR colour order
-};
+constexpr std::uint8_t madctl_my = 0x80;   // Row address order
+constexpr std::uint8_t madctl_mx = 0x40;   // Column address order
+constexpr std::uint8_t madctl_mv = 0x20;   // Row/column exchange
+constexpr std::uint8_t madctl_bgr = 0x08;  // BGR colour order
 
 // The ST7789 frame memory is 240x320. A 240x240 panel is connected to one end of it so
 // some orientations need an offset to put the visible area in the right place.
 constexpr auto memory_height = 320;
 
-constexpr std::uint8_t hi(unsigned v) noexcept {
+[[nodiscard]] constexpr std::uint8_t hi(unsigned v) noexcept {
   return static_cast<std::uint8_t>(v >> 8U);
 }
-constexpr std::uint8_t lo(unsigned v) noexcept {
+[[nodiscard]] constexpr std::uint8_t lo(unsigned v) noexcept {
   return static_cast<std::uint8_t>(v & 0xFFU);
 }
 
@@ -83,8 +80,7 @@ inline void put_pixel(std::uint8_t*& out, pico::rgb565 const c) noexcept {
 
 namespace pico {
 
-st7789::st7789(config const& cfg) : cfg_{cfg} {
-  actual_baudrate_ = spi_init(cfg_.spi, cfg_.baudrate);
+st7789::st7789(config const& cfg) : cfg_{cfg}, actual_baudrate_{spi_init(cfg_.spi, cfg_.baudrate)} {
   // Modules without a CS pin must use SPI mode 3 (CPOL=1, CPHA=1).
   spi_set_format(cfg_.spi, 8U, SPI_CPOL_1, SPI_CPHA_1, SPI_MSB_FIRST);
   gpio_set_function(cfg_.sck, GPIO_FUNC_SPI);
@@ -156,20 +152,21 @@ void st7789::init() {
 void st7789::set_rotation(rotation const rot) {
   cfg_.rot = rot;
   std::uint8_t mode = 0;
+  using enum rotation;
   switch (rot) {
-  case rotation::r0:
+  case r0:
     mode = 0;
     offset_ = {.x = 0, .y = 0};
     break;
-  case rotation::r90:
+  case r90:
     mode = madctl_mx | madctl_mv;
     offset_ = {.x = 0, .y = 0};
     break;
-  case rotation::r180:
+  case r180:
     mode = madctl_mx | madctl_my;
     offset_ = {.x = 0, .y = memory_height - height};
     break;
-  case rotation::r270:
+  case r270:
     mode = madctl_my | madctl_mv;
     offset_ = {.x = memory_height - height, .y = 0};
     break;
@@ -311,7 +308,7 @@ void st7789::fill(rgb565 const color) {
 namespace {
 
 /// Returns a function that converts a row of an RGBA bitmap to RGB565.
-auto rgba_rows(draw::rgba_bitmap const& bm) {
+[[nodiscard]] auto rgba_rows(draw::rgba_bitmap const& bm) {
   return [store = bm.store(), stride = bm.stride()](draw::coordinate const y, draw::coordinate const left,
                                                     std::span<std::uint8_t> const out) {
     auto const* src = store.data() + static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(left);
@@ -323,14 +320,14 @@ auto rgba_rows(draw::rgba_bitmap const& bm) {
 }
 
 /// Returns a function that converts a row of a monochrome bitmap to RGB565.
-auto mono_rows(draw::mono_bitmap const& bm, rgb565 const foreground, rgb565 const background) {
+[[nodiscard]] auto mono_rows(draw::mono_bitmap const& bm, rgb565 const foreground, rgb565 const background) {
   return [store = bm.store(), stride = bm.stride(), foreground, background](
              draw::coordinate const y, draw::coordinate const left, std::span<std::uint8_t> const out) {
     auto const* const row = store.data() + static_cast<std::size_t>(y) * stride;
     auto* dest = out.data();
     auto x = static_cast<unsigned>(left);
     for (auto n = out.size() / 2U; n > 0U; --n, ++x) {
-      auto const bit = static_cast<unsigned>(row[x / 8U]) & (0x80U >> (x % 8U));
+      auto const bit = static_cast<unsigned>(std::to_underlying(row[x / 8U])) & (0x80U >> (x % 8U));
       put_pixel(dest, bit != 0U ? foreground : background);
     }
   };
