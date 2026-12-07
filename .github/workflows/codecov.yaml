@@ -59,7 +59,8 @@ jobs:
             --output-file coverage.info     \
             --directory "$BUILD_DIR"        \
             --gcov-tool "gcov-$GCC_VERSION" \
-            --ignore-errors mismatch
+            --ignore-errors mismatch        \
+            --ignore-errors inconsistent
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
