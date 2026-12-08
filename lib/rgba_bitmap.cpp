@@ -31,8 +31,12 @@
 
 #include "draw/rgba_bitmap.hpp"
 
+#include <algorithm>
 #include <cassert>
+#include <cstdint>
+#include <cstdlib>
 #include <ranges>
+#include <utility>
 
 #include "draw/mono_bitmap.hpp"
 
@@ -172,7 +176,9 @@ void basic_bitmap<rgba>::line(point p0, point p1, rgba_pen const& pen) noexcept 
   using namespace draw::literals;
   auto const pen_pm = rgba_premult_pen{pen};
   if (p0.y == p1.y) {
-    if (p0.y >= 0 && p0.y < height_) {
+    // Skip the line if it lies entirely above, below, or to the left of the bitmap. (Clamping both ends to zero
+    // would otherwise turn a line that is wholly off the left edge into a single pixel at x=0.)
+    if (p0.y >= 0 && p0.y < height_ && std::max(p0.x, p1.x) >= 0) {
       this->line_horizontal(static_cast<std::uint16_t>(std::max(p0.x, coordinate{0})),
                             static_cast<std::uint16_t>(std::max(p1.x, coordinate{0})), static_cast<std::uint16_t>(p0.y),
                             pen_pm);
@@ -180,37 +186,87 @@ void basic_bitmap<rgba>::line(point p0, point p1, rgba_pen const& pen) noexcept 
     return;
   }
   if (p0.x == p1.x) {
-    if (p0.x >= 0 && p0.x < width_) {
+    if (p0.x >= 0 && p0.x < width_ && std::max(p0.y, p1.y) >= 0) {
       this->line_vertical(static_cast<unsigned>(p0.x), static_cast<unsigned>(std::max(p0.y, coordinate{0})),
                           static_cast<unsigned>(std::max(p1.y, coordinate{0})), pen_pm);
     }
     return;
   }
 
-  auto const sx = p0.x < p1.x ? coordinate{1} : coordinate{-1};
-  auto const sy = p0.y < p1.y ? coordinate{1} : coordinate{-1};
-  auto const dx = std::abs(static_cast<int>(p1.x) - static_cast<int>(p0.x));
-  auto const dy = -std::abs(static_cast<int>(p1.y) - static_cast<int>(p0.y));
-  auto err = dx + dy;
+  // An anti-aliased line using Xiaolin Wu's algorithm.
+  //
+  // We step one pixel at a time along the "major" axis (x for a shallow line, y for a steep one). At each step the
+  // ideal line crosses the "minor" axis somewhere between two pixels; each of those pixels is drawn with an alpha
+  // proportional to its share of the coverage.
+  //
+  // The crossing point is computed directly for each step as an exact fraction, whole + rem/den, rather than by
+  // repeatedly adding a floating-point gradient. 'whole' selects the first of the two pixels and rem/den is the
+  // coverage of the second (the first receives the remainder), from which each pixel's alpha is derived. Because
+  // the arithmetic is exact there's no accumulated error, the end points are always hit precisely, and the result
+  // is identical on every platform.
+  bool const steep = std::abs(p1.y - p0.y) > std::abs(p1.x - p0.x);
+  // (major, minor) coordinates of the two end points.
+  std::int32_t maj0 = steep ? p0.y : p0.x;
+  std::int32_t min0 = steep ? p0.x : p0.y;
+  std::int32_t maj1 = steep ? p1.y : p1.x;
+  std::int32_t min1 = steep ? p1.x : p1.y;
+  if (maj0 > maj1) {
+    std::swap(maj0, maj1);
+    std::swap(min0, min1);
+  }
+  // The horizontal and vertical cases were handled above, so the line has extent along the major axis.
+  assert(maj1 > maj0);
+  std::int64_t const den = maj1 - maj0;
+  std::int64_t const dminor = min1 - min0;  // Signed: the line may ascend or descend along the minor axis.
 
-  for (;;) {
-    this->set({.x = p0.x, .y = p0.y}, pen_pm);
-    auto const e2 = err * 2;
-    if (e2 >= dy) {
-      if (p0.x == p1.x) {
-        break;
-      }
-      err += dy;
-      p0.x += sx;
-    }
+  auto const major_limit = static_cast<std::int32_t>(steep ? height_ : width_);
+  auto const minor_limit = static_cast<std::int32_t>(steep ? width_ : height_);
 
-    if (e2 <= dx) {
-      if (p0.y == p1.y) {
-        break;
-      }
-      err += dx;
-      p0.y += sy;
+  // Clip along the major axis: only the steps that lie within the bitmap are visited. The position along the
+  // minor axis is computed from the original end points, so clipping doesn't change the slope of the line.
+  auto const first = std::max(maj0, std::int32_t{0});
+  auto const last = std::min(maj1, major_limit - 1);
+
+  std::optional<rect> modified;
+  // Composites a pixel whose (major, minor) position is given with 'weight'/'den' of the pen color's alpha.
+  auto const plot = [&](std::int32_t const major, std::int32_t const minor, std::int64_t const weight) {
+    if (minor < 0 || minor >= minor_limit) {
+      return;  // Clip along the minor axis.
     }
+    auto const x = static_cast<unsigned>(steep ? minor : major);
+    auto const y = static_cast<unsigned>(steep ? major : minor);
+    auto const mask = std::byte{1} << (x % 8U);
+    auto color = (pen.pat[y % 8U] & mask) != std::byte{0} ? pen.foreground : pen.background;
+    color.a = static_cast<std::uint8_t>(((color.a * weight) + (den / 2)) / den);
+    if (color.a == 0U) {
+      return;
+    }
+    auto const index = (y * stride_) + x;
+    assert(index < store_.size() && "index is not within the bitmap");
+    store_[index] = store_[index].composite(rgba_premult{color});
+
+    auto const p = point{.x = static_cast<coordinate>(x), .y = static_cast<coordinate>(y)};
+    auto const pr = rect{.top = p.y, .left = p.x, .bottom = p.y, .right = p.x};
+    modified = modified ? modified->union_rect(pr) : pr;
+  };
+
+  for (auto major = first; major <= last; ++major) {
+    // The ideal line crosses this major-axis step at minor = min0 + dminor * (major - maj0) / den. Split that into
+    // a whole part (rounded toward negative infinity) and a remainder in [0, den).
+    auto const num = dminor * (major - maj0);
+    auto whole = num / den;
+    auto rem = num % den;
+    if (rem < 0) {
+      rem += den;
+      --whole;
+    }
+    auto const minor = static_cast<std::int32_t>(min0 + whole);
+    plot(major, minor, den - rem);
+    plot(major, minor + 1, rem);
+  }
+
+  if (modified) {
+    this->mark_dirty(*modified);
   }
 }
 

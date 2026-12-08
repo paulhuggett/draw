@@ -174,28 +174,150 @@ TEST(Line32, VerticalClippedYTooLarge) {
   EXPECT_EQ(bmp.dirty(), std::nullopt);
 }
 
+TEST(Line32, HorizontalEntirelyLeftOfBitmap) {
+  auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
+  bmp.line(draw::point{-5, 1}, draw::point{-2, 1}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
+                                       x, x, x, x,  // [1]
+                                       x, x, x, x   // [2]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), std::nullopt);
+}
+
+TEST(Line32, VerticalEntirelyAboveBitmap) {
+  auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
+  bmp.line(draw::point{1, -5}, draw::point{1, -2}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
+                                       x, x, x, x,  // [1]
+                                       x, x, x, x   // [2]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), std::nullopt);
+}
+
+/// The result of compositing red with alpha \p a onto the (opaque black) initial bitmap contents.
+constexpr draw::rgba_premult red_alpha(std::uint8_t const a) {
+  return draw::rgba_premult{a, 0x00, 0x00};
+}
+
 TEST(Line32, Diagonal1) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
   bmp.line(draw::point{0, 0}, draw::point{3, 4}, red_pen);
-  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,  // [0]
-                                       x, r, x, x,  // [1]
-                                       x, x, r, x,  // [2]
-                                       x, x, r, x,  // [3]
-                                       x, x, x, r   // [4]
+  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
+                                       red_alpha(0x40), red_alpha(0xBF), x, x,  // [1]
+                                       x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
+                                       x, x, red_alpha(0xBF), red_alpha(0x40),  // [3]
+                                       x, x, x, r                               // [4]
                                        ));
   EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 3}));
 }
 
 TEST(Line32, Diagonal2) {
+  // The same as Diagonal1 but with the end points swapped: the result should be identical.
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
   bmp.line(draw::point{3, 4}, draw::point{0, 0}, red_pen);
-  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,  // [0]
-                                       x, r, x, x,  // [1]
-                                       x, r, x, x,  // [2]
-                                       x, x, r, x,  // [3]
-                                       x, x, x, r   // [4]
+  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
+                                       red_alpha(0x40), red_alpha(0xBF), x, x,  // [1]
+                                       x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
+                                       x, x, red_alpha(0xBF), red_alpha(0x40),  // [3]
+                                       x, x, x, r                               // [4]
                                        ));
   EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 3}));
+}
+
+TEST(Line32, Diagonal3) {
+  auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
+  bmp.line(draw::point{0, 0}, draw::point{3, 1}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0xAA), red_alpha(0x55), x,  // [0]
+                                       x, red_alpha(0x55), red_alpha(0xAA), r,  // [1]
+                                       x, x, x, x,                              // [2]
+                                       x, x, x, x,                              // [3]
+                                       x, x, x, x                               // [4]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 1, .right = 3}));
+}
+
+TEST(Line32, DiagonalAscending) {
+  // Diagonal1 reflected vertically: y decreases as x increases.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
+  bmp.line(draw::point{0, 4}, draw::point{3, 0}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, r,                              // [0]
+                                       x, x, red_alpha(0xBF), red_alpha(0x40),  // [1]
+                                       x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
+                                       red_alpha(0x40), red_alpha(0xBF), x, x,  // [3]
+                                       r, x, x, x                               // [4]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 3}));
+}
+
+TEST(Line32, DiagonalAscendingShallow) {
+  // Diagonal3 reflected vertically.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 2U);
+  bmp.line(draw::point{0, 1}, draw::point{3, 0}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(x, red_alpha(0x55), red_alpha(0xAA), r,  // [0]
+                                       r, red_alpha(0xAA), red_alpha(0x55), x   // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 1, .right = 3}));
+}
+
+TEST(Line32, FortyFiveDegrees) {
+  // A line at exactly 45 degrees falls precisely on pixel centers so needs no anti-aliasing.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 4U);
+  bmp.line(draw::point{0, 0}, draw::point{3, 3}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,  // [0]
+                                       x, r, x, x,  // [1]
+                                       x, x, r, x,  // [2]
+                                       x, x, x, r   // [3]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 3, .right = 3}));
+}
+
+TEST(Line32, ShallowClippedRight) {
+  // The line continues beyond the right edge of the bitmap. The visible part must keep the line's true slope.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
+  bmp.line(draw::point{0, 0}, draw::point{7, 3}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0x92), red_alpha(0x24), x,                // [0]
+                                       x, red_alpha(0x6D), red_alpha(0xDB), red_alpha(0xB6),  // [1]
+                                       x, x, x, red_alpha(0x49),                              // [2]
+                                       x, x, x, x,                                            // [3]
+                                       x, x, x, x                                             // [4]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 2, .right = 3}));
+}
+
+TEST(Line32, SteepClippedBottom) {
+  // The line continues beyond the bottom edge of the bitmap.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
+  bmp.line(draw::point{0, 0}, draw::point{1, 8}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
+                                       red_alpha(0xDF), red_alpha(0x20), x, x,  // [1]
+                                       red_alpha(0xBF), red_alpha(0x40), x, x,  // [2]
+                                       red_alpha(0x9F), red_alpha(0x60), x, x,  // [3]
+                                       red_alpha(0x80), red_alpha(0x80), x, x   // [4]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 1}));
+}
+
+TEST(Line32, ShallowClippedTopLeft) {
+  // The line starts above and to the left of the bitmap.
+  auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
+  bmp.line(draw::point{-3, -1}, draw::point{3, 2}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(red_alpha(0x80), x, x, x,                // [0]
+                                       red_alpha(0x80), r, red_alpha(0x80), x,  // [1]
+                                       x, x, red_alpha(0x80), r                 // [2]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 2, .right = 3}));
+}
+
+TEST(Line32, DiagonalEntirelyOutsideBitmap) {
+  auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
+  bmp.line(draw::point{10, 10}, draw::point{20, 15}, red_pen);
+  bmp.line(draw::point{-20, -15}, draw::point{-10, -10}, red_pen);
+  bmp.line(draw::point{-5, 10}, draw::point{10, 20}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
+                                       x, x, x, x,  // [1]
+                                       x, x, x, x   // [2]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), std::nullopt);
 }
 
 }  // end anonymous namespace
