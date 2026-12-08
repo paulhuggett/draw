@@ -93,6 +93,7 @@ target_sources(draw-unit-tests
     test_draw_char.cpp
     test_font.cpp
     test_frame_rect.cpp
+    test_gray_bitmap.cpp
     test_iumap.cpp
     test_line.cpp
     test_line32.cpp

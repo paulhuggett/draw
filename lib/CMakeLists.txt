@@ -36,6 +36,7 @@ add_subdirectory(font)
 add_library(draw STATIC )
 target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/basic_bitmap.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/gray_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/mono_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/rgba_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/font.hpp"
@@ -46,8 +47,10 @@ target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/tracer.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/types.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/uinteger.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/wu_line.hpp"
 
   basic_bitmap.cpp
+  gray_bitmap.cpp
   mono_bitmap.cpp
   rgba_bitmap.cpp
   glyph_cache.cpp

@@ -42,3 +42,9 @@ std::tuple<std::vector<draw::rgba_premult>, draw::rgba_bitmap> create_bitmap32_a
   std::vector store{draw::rgba_bitmap::required_store_size(width, height), draw::rgba_premult{}};
   return std::tuple(std::move(store), draw::rgba_bitmap{std::span{store}, width, height});
 }
+
+std::tuple<std::vector<std::uint8_t>, draw::gray_bitmap> create_gray_bitmap_and_store(std::uint16_t const width,
+                                                                                      std::uint16_t const height) {
+  std::vector store(draw::gray_bitmap::required_store_size(width, height), std::uint8_t{0});
+  return std::tuple(std::move(store), draw::gray_bitmap{std::span{store}, width, height});
+}
