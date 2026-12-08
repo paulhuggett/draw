@@ -148,7 +148,7 @@ void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned cons
   auto const pattern = pen.pat[y % 8];
   for (auto x = x0; x <= x1; ++x, ++it) {
     assert(it < store_.end() && "iterator is not within the bitmap");
-    auto const mask = std::byte{1} << (x % 8U);
+    auto const mask = std::byte{0x80U} >> (x % 8U);
     auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;
     *it = it->composite(color);
   }
@@ -170,7 +170,7 @@ void basic_bitmap<rgba>::line_vertical(unsigned const x, unsigned y0, unsigned y
   assert(y0 < y1);
 
   auto index = y0 * stride_ + x;
-  auto const mask = std::byte{1} << (x % 8U);
+  auto const mask = std::byte{0x80U} >> (x % 8U);
   for (auto y = y0; y < y1; ++y) {
     auto const pattern = pen.pat[y % 8];
     auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;

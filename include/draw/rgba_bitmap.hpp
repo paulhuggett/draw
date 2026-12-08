@@ -171,7 +171,7 @@ constexpr void basic_bitmap<rgba>::set(point const p, rgba_premult_pen const& pe
     return;
   }
 
-  auto const mask = std::byte{1} << (x % 8U);
+  auto const mask = std::byte{0x80U} >> (x % 8U);
   auto const pattern = pen.pat[y % 8];
   auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;
 
