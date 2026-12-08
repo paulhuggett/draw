@@ -297,6 +297,28 @@ TEST(Line32, SteepClippedBottom) {
   EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 1}));
 }
 
+TEST(Line32, ClippedMinorAxis) {
+  // A shallow line which leaves the bottom of the bitmap before reaching its right edge. The pixels below the bitmap
+  // must be clipped.
+  auto [store, bmp] = create_bitmap32_and_store(6U, 2U);
+  bmp.line(draw::point{0, 0}, draw::point{5, 3}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0x66), x, x, x, x,                             // [0]
+                                       x, red_alpha(0x99), red_alpha(0xCC), red_alpha(0x33), x, x  // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 1, .right = 3}));
+}
+
+TEST(Line32, CoverageTooSmallToDraw) {
+  // A long, shallow line. At x=1, the pixel at y=1 has a coverage of 1/600 which rounds to an alpha of 0: it is left
+  // unchanged and isn't included in the dirty rectangle.
+  auto [store, bmp] = create_bitmap32_and_store(2U, 2U);
+  bmp.line(draw::point{0, 0}, draw::point{600, 1}, red_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(r, r,  // [0]
+                                       x, x   // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 0, .right = 1}));
+}
+
 TEST(Line32, ShallowClippedTopLeft) {
   // The line starts above and to the left of the bitmap.
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);

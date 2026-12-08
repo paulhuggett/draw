@@ -36,11 +36,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <ranges>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 // Google test/mock
@@ -84,7 +88,30 @@ constexpr std::uint8_t gray_at(unsigned const x, unsigned const y) {
 TEST(GrayBitmap, Sizes) {
   EXPECT_EQ(draw::gray_bitmap::required_stride(13U), 13U);
   EXPECT_EQ(draw::gray_bitmap::required_store_size(13U, 3U), 39U);
+
+  auto [store, bmp] = create_gray_bitmap_and_store(13U, 3U);
+  EXPECT_EQ(bmp.width(), 13U);
+  EXPECT_EQ(bmp.height(), 3U);
+  EXPECT_EQ(bmp.stride(), 13U);
+  EXPECT_EQ(std::as_const(bmp).store().size(), 39U);
 }
+
+#if defined(DRAW_HOSTED) && DRAW_HOSTED
+TEST(GrayBitmap, Dump) {
+  auto [store, bmp] = create_gray_bitmap_and_store(3U, 2U);
+  set_contents<std::uint8_t>(store, {0x00, 0xFF, 0x7F,  // [0]
+                                     0x10, 0x20, 0x3A});
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> const file{std::tmpfile(), &std::fclose};
+  ASSERT_NE(file, nullptr);
+  bmp.dump(file.get());
+  std::rewind(file.get());
+  std::string actual;
+  for (int c = std::fgetc(file.get()); c != EOF; c = std::fgetc(file.get())) {
+    actual.push_back(static_cast<char>(c));
+  }
+  EXPECT_EQ(actual, "00 FF 7F\n10 20 3A\n");
+}
+#endif  // DRAW_HOSTED
 
 TEST(GrayBitmap, Set) {
   auto [store, bmp] = create_gray_bitmap_and_store(3U, 2U);
@@ -300,6 +327,28 @@ TEST(GrayBitmap, LineShallowClippedTopLeft) {
   EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 2, .right = 3}));
 }
 
+TEST(GrayBitmap, LineClippedMinorAxis) {
+  // A shallow line which leaves the bottom of the bitmap before reaching its right edge. The pixels below the bitmap
+  // must be clipped.
+  auto [store, bmp] = create_gray_bitmap_and_store(6U, 2U);
+  bmp.line({.x = 0, .y = 0}, {.x = 5, .y = 3}, white_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(X, 0x66, o, o, o, o,       // [0]
+                                       o, 0x99, 0xCC, 0x33, o, o  // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 1, .right = 3}));
+}
+
+TEST(GrayBitmap, LineCoverageTooSmallToDraw) {
+  // A long, shallow line. At x=1, the pixel at y=1 has a coverage of 1/600 which rounds to an opacity of 0: it is
+  // left unchanged and isn't included in the dirty rectangle.
+  auto [store, bmp] = create_gray_bitmap_and_store(2U, 2U);
+  bmp.line({.x = 0, .y = 0}, {.x = 600, .y = 1}, white_pen);
+  EXPECT_THAT(bmp.store(), ElementsAre(X, X,  // [0]
+                                       o, o   // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 0, .right = 1}));
+}
+
 TEST(GrayBitmap, LineBlendsWithExistingPixels) {
   // Partially covered pixels are a mix of the pen's intensity and the existing pixel.
   auto [store, bmp] = create_gray_bitmap_and_store(2U, 3U);
@@ -415,6 +464,13 @@ TEST(GrayBitmap, PaintRectPattern) {
   }
   EXPECT_THAT(bmp.store(), ElementsAreArray(expected));
   EXPECT_EQ(bmp.dirty(), bmp.bounds());
+}
+
+TEST(GrayBitmap, PaintRectEmptyPattern) {
+  // A pattern with no bits set paints only the background.
+  auto [store, bmp] = create_gray_bitmap_and_store(3U, 2U);
+  bmp.paint_rect(bmp.bounds(), draw::gray_pen{.pat = draw::white, .foreground = F, .background = B});
+  EXPECT_THAT(bmp.store(), ElementsAre(B, B, B, B, B, B));
 }
 
 TEST(GrayBitmap, PaintRectSameForegroundAndBackground) {

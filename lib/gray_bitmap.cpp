@@ -216,15 +216,13 @@ void basic_bitmap<std::uint8_t>::copy(basic_bitmap const& source, point const de
   for (; rows > 0U; --rows) {
     auto const src = source.store_.subspan(src_index, row_length);
     auto const dest = store_.subspan(dest_index, row_length);
-    using enum transfer_mode;
-    switch (mode) {
-    case mode_copy: std::ranges::copy(src, dest.begin()); break;
-    case mode_or:
+    if (mode == transfer_mode::mode_or) {
       std::ranges::transform(src, dest, dest.begin(), [](std::uint8_t const s, std::uint8_t const d) {
         return static_cast<std::uint8_t>(s | d);
       });
-      break;
-    default: assert(false && "unknown transfer mode"); break;
+    } else {
+      assert(mode == transfer_mode::mode_copy && "unknown transfer mode");
+      std::ranges::copy(src, dest.begin());
     }
     src_index += source.stride_;
     dest_index += stride_;

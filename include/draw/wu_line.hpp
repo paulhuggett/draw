@@ -84,6 +84,19 @@ private:
          std::cmp_greater_equal(std::min(p0.y, p1.y), height);
 }
 
+/// The quotient and remainder of a division where the quotient is rounded toward negative infinity, so that the
+/// remainder always lies in the range [0, den).
+struct floor_div_result {
+  std::int64_t quot;
+  std::int64_t rem;
+};
+[[nodiscard]] constexpr floor_div_result floor_div(std::int64_t const num, std::int64_t const den) noexcept {
+  assert(den > 0);
+  auto const quot = num / den;
+  auto const rem = num % den;
+  return rem < 0 ? floor_div_result{.quot = quot - 1, .rem = rem + den} : floor_div_result{.quot = quot, .rem = rem};
+}
+
 /// Steps along an anti-aliased line from \p p0 to \p p1 using Xiaolin Wu's algorithm, calling \p plot for each pixel
 /// that the line touches within a bitmap of the given size.
 ///
@@ -118,11 +131,13 @@ constexpr std::optional<rect> wu_line(point const p0, point const p1, std::uint1
   }
 
   bool const steep = std::abs(p1.y - p0.y) > std::abs(p1.x - p0.x);
+  // Converts between (x, y) and (major, minor) coordinates. The conversion is its own inverse.
+  auto const transpose = [steep](std::int32_t const a, std::int32_t const b) {
+    return steep ? std::pair{b, a} : std::pair{a, b};
+  };
   // (major, minor) coordinates of the two end points.
-  std::int32_t maj0 = steep ? p0.y : p0.x;
-  std::int32_t min0 = steep ? p0.x : p0.y;
-  std::int32_t maj1 = steep ? p1.y : p1.x;
-  std::int32_t min1 = steep ? p1.x : p1.y;
+  auto [maj0, min0] = transpose(p0.x, p0.y);
+  auto [maj1, min1] = transpose(p1.x, p1.y);
   if (maj0 > maj1) {
     std::swap(maj0, maj1);
     std::swap(min0, min1);
@@ -131,8 +146,7 @@ constexpr std::optional<rect> wu_line(point const p0, point const p1, std::uint1
   std::int64_t const den = std::max(maj1 - maj0, std::int32_t{1});
   std::int64_t const dminor = min1 - min0;  // Signed: the line may ascend or descend along the minor axis.
 
-  auto const major_limit = static_cast<std::int32_t>(steep ? height : width);
-  auto const minor_limit = static_cast<std::int32_t>(steep ? width : height);
+  auto const [major_limit, minor_limit] = transpose(width, height);
   // Clip along the major axis.
   auto const first = std::max(maj0, std::int32_t{0});
   auto const last = std::min(maj1, major_limit - 1);
@@ -142,11 +156,14 @@ constexpr std::optional<rect> wu_line(point const p0, point const p1, std::uint1
     if (minor < 0 || minor >= minor_limit) {
       return;  // Clip along the minor axis.
     }
-    auto const x = static_cast<unsigned>(steep ? minor : major);
-    auto const y = static_cast<unsigned>(steep ? major : minor);
-    if (plot(x, y, coverage{weight, den})) {
-      auto const p = point{.x = static_cast<coordinate>(x), .y = static_cast<coordinate>(y)};
-      auto const pr = rect{.top = p.y, .left = p.x, .bottom = p.y, .right = p.x};
+    auto const [x, y] = transpose(major, minor);
+    if (plot(static_cast<unsigned>(x), static_cast<unsigned>(y), coverage{weight, den})) {
+      auto const pr = rect{
+          .top = static_cast<coordinate>(y),
+          .left = static_cast<coordinate>(x),
+          .bottom = static_cast<coordinate>(y),
+          .right = static_cast<coordinate>(x),
+      };
       modified = modified ? modified->union_rect(pr) : pr;
     }
   };
@@ -154,13 +171,7 @@ constexpr std::optional<rect> wu_line(point const p0, point const p1, std::uint1
   for (auto major = first; major <= last; ++major) {
     // The ideal line crosses this major-axis step at minor = min0 + dminor * (major - maj0) / den. Split that into
     // a whole part (rounded toward negative infinity) and a remainder in [0, den).
-    auto const num = dminor * (major - maj0);
-    auto whole = num / den;
-    auto rem = num % den;
-    if (rem < 0) {
-      rem += den;
-      --whole;
-    }
+    auto const [whole, rem] = floor_div(dminor * (major - maj0), den);
     auto const minor = static_cast<std::int32_t>(min0 + whole);
     visit(major, minor, den - rem);
     if (rem != 0) {
