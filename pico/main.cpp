@@ -131,19 +131,14 @@ private:
   point velocity_{.x = 3, .y = 2};
 };
 
-/// Shows the frame rate and the longest time taken to update the display, both in the
-/// bitmap and over stdio.
+/// Shows the frame rate in the bitmap. The frame rate and the longest time taken to update
+/// the display are also written to stdio.
 void show_stats(draw::rgba_bitmap& bm, draw::glyph_cache& gc, st7789 const& display, unsigned const frames,
                 std::int64_t const max_update_us) {
-  std::array<char, 64> buffer{};
-  auto const append = [&buffer](char* out, std::string_view const s) {
-    return std::copy_n(s.data(), std::min(s.size(), static_cast<std::size_t>(buffer.end() - out)), out);
-  };
-  auto* out = append(buffer.data(), "fps: ");
-  out = std::to_chars(out, buffer.end(), frames).ptr;
-  out = append(out, "  update: ");
-  out = std::to_chars(out, buffer.end(), max_update_us).ptr;
-  out = append(out, " \u{B5}s");
+  constexpr std::string_view prefix = "fps: ";
+  std::array<char, 16> buffer{};
+  auto* out = std::ranges::copy(prefix, buffer.data()).out;
+  out = std::to_chars(out, buffer.data() + buffer.size(), frames).ptr;
   bm.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
   draw::draw_string(bm, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
                     {.x = 8, .y = 220}, white, black);
