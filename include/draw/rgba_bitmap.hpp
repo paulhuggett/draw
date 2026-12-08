@@ -108,7 +108,27 @@ public:
   [[nodiscard]] constexpr std::span<rgba_premult> store() noexcept { return store_; }
 
   enum class transfer_mode : std::uint8_t { mode_copy, mode_or };
+  /// Composites a monochrome bitmap onto this bitmap. Set source pixels are drawn with the foreground color, clear
+  /// pixels with the background color.
+  ///
+  /// \param source  The monochrome bitmap to be copied.
+  /// \param dest_pos  The position in this bitmap of the source's top-left pixel.
+  /// \param foreground  The color used for set source pixels.
+  /// \param background  The color used for clear source pixels.
   void copy(basic_bitmap<bool> const& source, point dest_pos, rgba const& foreground, rgba const& background) noexcept;
+  /// Composites a grayscale coverage bitmap onto this bitmap. Each source pixel is the opacity of the foreground
+  /// color over the background color: 0xFF gives the foreground, 0x00 the background, and values in between a
+  /// proportional mix of the two. The resulting color is composited onto the destination pixel.
+  ///
+  /// A common use is drawing anti-aliased shapes or text that were rendered into a gray_bitmap: with a transparent
+  /// background, only the pixels that they cover are changed.
+  ///
+  /// \param source  The grayscale bitmap whose pixels give the foreground color's opacity.
+  /// \param dest_pos  The position in this bitmap of the source's top-left pixel.
+  /// \param foreground  The color used where the source is 0xFF.
+  /// \param background  The color used where the source is 0x00.
+  void copy(basic_bitmap<std::uint8_t> const& source, point dest_pos, rgba const& foreground,
+            rgba const& background) noexcept;
   void clear() noexcept { std::ranges::fill(this->store(), rgba_premult{}); }
   /// Sets or clears an individual pixel.
   /// \param p The pixel to be set

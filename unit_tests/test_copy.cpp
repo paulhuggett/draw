@@ -30,8 +30,17 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
+
+// Standard library
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <span>
+#include <utility>
 
 // Google test/mock/fuzz
 #include <gmock/gmock.h>
@@ -900,6 +909,139 @@ FUZZ_TEST(CopyToRGBAFuzz, CopyMonoToRGBA);
 // NOLINTNEXTLINE
 TEST(CopyToRGBAFuzz, Empty) {
   CopyMonoToRGBA({.x = 1, .y = 1}, {.x = 1, .y = 1}, {.x = 0, .y = 0});
+}
+
+/// Creates a grayscale bitmap of size (width × height) whose pixels are given in row order by \p pixels.
+std::tuple<std::vector<std::uint8_t>, draw::gray_bitmap> create_gray_bitmap_with_contents(
+    std::uint16_t const width, std::uint16_t const height, std::span<std::uint8_t const> const pixels) {
+  auto [store, bmp] = create_gray_bitmap_and_store(width, height);
+  assert(pixels.size() == bmp.store().size());
+  std::ranges::copy(pixels, bmp.store().begin());
+  return {std::move(store), bmp};
+}
+
+class CopyGrayToRGBA : public testing::Test {
+protected:
+  static constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
+  static constexpr auto green = draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00};
+  static constexpr auto transparent = draw::rgba{.r = 0x00, .g = 0x00, .b = 0x00, .a = 0x00};
+  static constexpr auto R = draw::rgba_premult{red};
+  static constexpr auto G = draw::rgba_premult{green};
+  static constexpr auto B = draw::rgba_premult{draw::rgba{}};
+};
+
+TEST_F(CopyGrayToRGBA, FullAndZeroCoverage) {
+  auto [dest_store, dest_bitmap] = create_bitmap32_and_store(4U, 4U);
+  static constexpr auto src = std::array<std::uint8_t, 4>{
+      0xFF, 0x00,  // [0]
+      0x00, 0xFF   // [1]
+  };
+  auto [src_store, src_bitmap] = create_gray_bitmap_with_contents(2U, 2U, src);
+  dest_bitmap.copy(src_bitmap, {.x = 1, .y = 1}, red, green);
+  EXPECT_THAT(dest_bitmap.store(), ElementsAre(B, B, B, B,  // [0]
+                                               B, R, G, B,  // [1]
+                                               B, G, R, B,  // [2]
+                                               B, B, B, B   // [3]
+                                               ));
+  EXPECT_EQ(dest_bitmap.dirty(), (draw::rect{.top = 1, .left = 1, .bottom = 2, .right = 2}));
+}
+
+TEST_F(CopyGrayToRGBA, PartialCoverageMixesForegroundAndBackground) {
+  auto [dest_store, dest_bitmap] = create_bitmap32_and_store(3U, 1U);
+  auto [src_store, src_bitmap] =
+      create_gray_bitmap_with_contents(3U, 1U, std::array<std::uint8_t, 3>{0x40, 0x80, 0xC0});
+  dest_bitmap.copy(src_bitmap, {.x = 0, .y = 0}, red, green);
+  EXPECT_THAT(dest_bitmap.store(),
+              ElementsAre(draw::rgba_premult{0x40, 0xBF, 0x00, 0xFF}, draw::rgba_premult{0x80, 0x7F, 0x00, 0xFF},
+                          draw::rgba_premult{0xC0, 0x3F, 0x00, 0xFF}));
+  EXPECT_EQ(dest_bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 0, .right = 2}));
+}
+
+TEST_F(CopyGrayToRGBA, TransparentBackgroundCompositesOnlyCoverage) {
+  static constexpr auto blue = draw::rgba_premult{draw::rgba{.r = 0x00, .g = 0x00, .b = 0xFF}};
+  auto [dest_store, dest_bitmap] = create_bitmap32_and_store(3U, 1U);
+  std::ranges::fill(dest_bitmap.store(), blue);
+  auto [src_store, src_bitmap] =
+      create_gray_bitmap_with_contents(3U, 1U, std::array<std::uint8_t, 3>{0x00, 0x80, 0xFF});
+  dest_bitmap.copy(src_bitmap, {.x = 0, .y = 0}, red, transparent);
+  // Half-covered red over opaque blue.
+  EXPECT_THAT(dest_bitmap.store(), ElementsAre(blue, draw::rgba_premult{0x80, 0x00, 0x7F, 0xFF}, R));
+  EXPECT_EQ(dest_bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 0, .right = 2}));
+}
+
+TEST_F(CopyGrayToRGBA, TranslucentColors) {
+  // Both the foreground and the background are partly transparent. Pixels are mixed in premultiplied form, so the
+  // alpha channel is mixed in the same way as the color channels.
+  static constexpr auto fg = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00, .a = 0x80};
+  static constexpr auto bg = draw::rgba{.r = 0x00, .g = 0x00, .b = 0xFF, .a = 0x40};
+  auto [dest_store, dest_bitmap] = create_bitmap32_and_store(3U, 1U);
+  std::ranges::fill(dest_bitmap.store(), draw::rgba_premult{0x00, 0x00, 0x00, 0x00});
+  auto [src_store, src_bitmap] =
+      create_gray_bitmap_with_contents(3U, 1U, std::array<std::uint8_t, 3>{0x00, 0x80, 0xFF});
+  dest_bitmap.copy(src_bitmap, {.x = 0, .y = 0}, fg, bg);
+  EXPECT_THAT(dest_bitmap.store(),
+              ElementsAre(draw::rgba_premult{bg}, draw::rgba_premult{0x40, 0x00, 0x20, 0x60}, draw::rgba_premult{fg}));
+}
+
+/// Copies \p source to an RGBA bitmap of size (dest_width × dest_height) at \p pos twice: once as a monochrome bitmap
+/// and once as the equivalent grayscale bitmap (0xFF for set pixels, 0x00 for clear ones). The results, including the
+/// dirty rectangles, must be identical.
+void check_gray_copy_matches_mono(draw::mono_bitmap const& source, std::uint16_t const dest_width,
+                                  std::uint16_t const dest_height, draw::point const pos) {
+  static constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
+  static constexpr auto green = draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00};
+
+  auto [gray_store, gray_source] = create_gray_bitmap_and_store(source.width(), source.height());
+  for (auto y = 0U; y < source.height(); ++y) {
+    for (auto x = 0U; x < source.width(); ++x) {
+      gray_source.store()[(std::size_t{y} * gray_source.stride()) + x] = mono_pixel(source, x, y) ? 0xFF : 0x00;
+    }
+  }
+
+  auto [mono_dest_store, mono_dest] = create_bitmap32_and_store(dest_width, dest_height);
+  mono_dest.copy(source, pos, red, green);
+  auto [gray_dest_store, gray_dest] = create_bitmap32_and_store(dest_width, dest_height);
+  gray_dest.copy(gray_source, pos, red, green);
+
+  EXPECT_THAT(gray_dest.store(), ElementsAreArray(mono_dest.store()));
+  EXPECT_EQ(gray_dest.dirty(), mono_dest.dirty());
+}
+
+TEST(CopyGrayToRGBAClip, MatchesMono) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(13U, 5U);
+  for (auto y = draw::coordinate{-6}; y <= 5; ++y) {
+    for (auto x = draw::coordinate{-14}; x <= 9; ++x) {
+      SCOPED_TRACE(testing::Message() << "x=" << x << " y=" << y);
+      check_gray_copy_matches_mono(src_bitmap, 8U, 4U, {.x = x, .y = y});
+    }
+  }
+}
+
+void CopyGrayToRGBAFuzzBody(draw::point src_size, draw::point dest_size, draw::point pos) {
+  if (constexpr auto valid_size = [](draw::point const size) constexpr { return size.x > 0 && size.y > 0; };
+      !valid_size(src_size) || !valid_size(dest_size)) {
+    return;
+  }
+  if (constexpr auto sensible_size = [](draw::point const size) constexpr { return size.x < 32 && size.y < 32; };
+      !sensible_size(src_size) || !sensible_size(dest_size)) {
+    return;
+  }
+  auto [src_store, src_bitmap] =
+      create_gray_bitmap_and_store(static_cast<std::uint16_t>(src_size.x), static_cast<std::uint16_t>(src_size.y));
+  std::ranges::fill(src_bitmap.store(), std::uint8_t{0x80});
+  auto [dest_store, dest_bitmap] =
+      create_bitmap32_and_store(static_cast<std::uint16_t>(dest_size.x), static_cast<std::uint16_t>(dest_size.y));
+  dest_bitmap.copy(src_bitmap, pos, draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00},
+                   draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00});
+}
+
+#if defined(DRAW_FUZZ_TESTS) && DRAW_FUZZ_TESTS
+// NOLINTNEXTLINE
+FUZZ_TEST(CopyGrayToRGBAFuzz, CopyGrayToRGBAFuzzBody);
+#endif
+// NOLINTNEXTLINE
+TEST(CopyGrayToRGBAFuzz, Empty) {
+  CopyGrayToRGBAFuzzBody({.x = 1, .y = 1}, {.x = 1, .y = 1}, {.x = 0, .y = 0});
 }
 
 }  // end anonymous namespace
