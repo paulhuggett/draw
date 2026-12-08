@@ -51,3 +51,5 @@ display.update(bitmap);  // Sends only the bitmap's dirty area
 ```
 
 `update()` also accepts a `mono_bitmap` together with foreground and background colours.
+
+Once a second, `update()` sends the whole bitmap rather than only its dirty area, even if nothing has changed. If a glitch in the connection loses or corrupts some of the data, the display is put right by the next full refresh rather than staying wrong until that part of the bitmap is drawn again. This only happens while the program keeps calling `update()`. A full refresh of the 240×240 display takes about 25 ms at the default SPI clock. Change the interval with `config::full_refresh_interval_ms`, or set it to 0 to turn full refreshes off.
