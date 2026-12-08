@@ -7,7 +7,7 @@
 
 # draw
 
-A bitmap drawing library: lines, rectangles and text in monochrome and RGBA bitmaps.
+A bitmap drawing library: lines, rectangles and text in monochrome, grayscale and RGBA bitmaps.
 
 ## Desktop demos
 

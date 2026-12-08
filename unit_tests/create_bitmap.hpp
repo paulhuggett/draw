@@ -37,6 +37,7 @@
 #include <tuple>
 #include <vector>
 // Draw library
+#include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
 
@@ -45,5 +46,8 @@ std::tuple<std::vector<std::byte>, draw::mono_bitmap> create_bitmap_and_store(st
 
 std::tuple<std::vector<draw::rgba_premult>, draw::rgba_bitmap> create_bitmap32_and_store(std::uint16_t width,
                                                                                          std::uint16_t height);
+
+std::tuple<std::vector<std::uint8_t>, draw::gray_bitmap> create_gray_bitmap_and_store(std::uint16_t width,
+                                                                                      std::uint16_t height);
 
 #endif  // CREATE_BITMAP_HPP
