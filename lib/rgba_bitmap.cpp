@@ -33,82 +33,98 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #include "draw/mono_bitmap.hpp"
 
 namespace {
 
-template <std::output_iterator<draw::rgba_premult> Dest>
-Dest copy_n(Dest dest, unsigned const n, std::byte const src,
-            std::tuple<draw::rgba_premult, draw::rgba_premult> const& colors) noexcept {
-  assert(n <= 8);
-  for (auto bit = 0U; bit < n; ++bit) {
-    auto const is_set = static_cast<unsigned>(src) & (0x80U >> bit);
-    *dest = dest->composite(is_set ? std::get<0>(colors) : std::get<1>(colors));
-    ++dest;
+/// Returns true if pixel x of a pattern row (or monochrome bitmap row) is set. The most significant bit of a byte is
+/// its leftmost pixel.
+[[nodiscard]] constexpr bool is_set(std::byte const bits, unsigned const x) noexcept {
+  return (bits & (std::byte{0x80U} >> (x % 8U))) != std::byte{0};
+}
+
+/// Composites a row of a monochrome bitmap onto a row of RGBA pixels.
+///
+/// \param src_row  The source row.
+/// \param src_x  The x ordinate of the first source pixel to be converted.
+/// \param dest  The destination pixels. One source pixel is converted for each element of dest.
+/// \param foreground  The color composited for set source pixels.
+/// \param background  The color composited for clear source pixels.
+void expand_mono_row(std::span<std::byte const> const src_row, unsigned src_x, std::span<draw::rgba_premult> const dest,
+                     draw::rgba_premult const& foreground, draw::rgba_premult const& background) noexcept {
+  auto const put = [&](std::size_t const index, bool const on) {
+    dest[index] = dest[index].composite(on ? foreground : background);
+  };
+  auto const fill = [](std::span<draw::rgba_premult> const out, draw::rgba_premult const& color) {
+    std::ranges::transform(out, out.begin(), [&color](draw::rgba_premult const& in) { return in.composite(color); });
+  };
+
+  auto const size = dest.size();
+  auto index = std::size_t{0};
+  // Individual pixels until we reach a byte boundary in the source.
+  for (; index < size && src_x % 8U != 0U; ++index, ++src_x) {
+    put(index, is_set(src_row[src_x / 8U], src_x));
   }
-  return dest;
+  // Now eight pixels at a time. Bytes that are all clear or all set are common (especially when rendering glyphs)
+  // and are handled with a simple fill.
+  for (; index + 8U <= size; index += 8U, src_x += 8U) {
+    auto const bits = src_row[src_x / 8U];
+    if (bits == std::byte{0xFF}) {
+      fill(dest.subspan(index, 8U), foreground);
+    } else if (bits == std::byte{0x00}) {
+      fill(dest.subspan(index, 8U), background);
+    } else {
+      for (auto bit = 0U; bit < 8U; ++bit) {
+        put(index + bit, is_set(bits, bit));
+      }
+    }
+  }
+  // The trailing pixels.
+  for (; index < size; ++index, ++src_x) {
+    put(index, is_set(src_row[src_x / 8U], src_x));
+  }
 }
 
 }  // end anonymous namespace
 
 namespace draw {
 
-void basic_bitmap<rgba>::copy(basic_bitmap<bool> const& source, point dest_pos, rgba const& foreground,
+void basic_bitmap<rgba>::copy(basic_bitmap<bool> const& source, point const dest_pos, rgba const& foreground,
                               rgba const& background) noexcept {
-  // An initial gross clipping check.
-  if ((dest_pos.x >= static_cast<int>(width_)) || (dest_pos.x + static_cast<int>(source.width()) < 0) ||
-      (dest_pos.y >= static_cast<int>(height_)) || (dest_pos.y + static_cast<int>(source.height()) < 0)) {
-    return;
+  // Clip the source to the bounds of this bitmap.
+  auto const src_x = std::max(0, -int{dest_pos.x});
+  auto const src_y = std::max(0, -int{dest_pos.y});
+  auto const dest_x = std::max(0, int{dest_pos.x});
+  auto const dest_y = std::max(0, int{dest_pos.y});
+  auto const w = std::min(int{source.width()} - src_x, int{width_} - dest_x);
+  auto const h = std::min(int{source.height()} - src_y, int{height_} - dest_y);
+  if (w <= 0 || h <= 0) {
+    return;  // No part of the source is visible.
   }
-  auto const w =
-      static_cast<coordinate>(std::min(static_cast<std::uint16_t>(this->width() - dest_pos.x), source.width()));
-  auto const h =
-      static_cast<coordinate>(std::min(static_cast<std::uint16_t>(this->height() - dest_pos.y), source.height()));
-  assert(w > 0 && h > 0);
 
-  this->mark_dirty({.top = std::max(dest_pos.y, coordinate{0}),
-                    .left = std::max(dest_pos.x, coordinate{0}),
-                    .bottom = std::max(static_cast<coordinate>(dest_pos.y + h - 1), coordinate{0}),
-                    .right = std::max(static_cast<coordinate>(dest_pos.x + w - 1), coordinate{0})});
-  std::tuple const colors{rgba_premult{foreground}, rgba_premult{background}};
-
-  auto const init_src_x = dest_pos.x < 0 ? -dest_pos.x : 0;
-  auto const init_src_y = dest_pos.y < 0 ? -dest_pos.y : 0;
-  dest_pos.x = std::max(dest_pos.x, coordinate{0});
-  dest_pos.y = std::max(dest_pos.y, coordinate{0});
-
-  for (auto src_y = init_src_y; src_y < h; ++src_y) {
-    auto src = source.store().begin();
-    std::advance(src, src_y * source.stride() + init_src_x / 8);
-
-    auto dest = this->store().begin();
-    std::advance(dest, dest_pos.y * this->stride() + dest_pos.x);
-
-    for (auto src_x = init_src_x; src_x < w / 8; ++src_x) {
-      if (*src == std::byte{0xFF} || *src == std::byte{0x00}) {
-        auto const& color = *src == std::byte{0xFF} ? std::get<0>(colors) : std::get<1>(colors);
-        dest = std::ranges::transform(dest, dest + 8U, dest, [&color](rgba_premult const& in) {
-                 return in.composite(color);
-               }).out;
-      } else {
-        dest = copy_n(dest, 8U, *src, colors);
-      }
-      ++src;
-    }
-
-    assert(w >= init_src_x);
-    if (auto const n = static_cast<unsigned>((w - init_src_x)) % 8U; n > 0U) {
-      assert(src >= source.store().begin() && src < source.store().end());
-      assert(dest >= this->store().begin() && dest < this->store().end());
-      dest = copy_n(dest, n, *src << init_src_x, colors);
-    }
-    ++dest_pos.y;
+  auto const fg = rgba_premult{foreground};
+  auto const bg = rgba_premult{background};
+  auto const src_store = source.store();
+  auto const src_stride = std::size_t{source.stride()};
+  for (auto row = 0; row < h; ++row) {
+    auto const src_row = src_store.subspan(static_cast<std::size_t>(src_y + row) * src_stride, src_stride);
+    auto const dest =
+        store_.subspan((static_cast<std::size_t>(dest_y + row) * stride_) + static_cast<std::size_t>(dest_x),
+                       static_cast<std::size_t>(w));
+    expand_mono_row(src_row, static_cast<unsigned>(src_x), dest, fg, bg);
   }
+
+  this->mark_dirty({.top = static_cast<coordinate>(dest_y),
+                    .left = static_cast<coordinate>(dest_x),
+                    .bottom = static_cast<coordinate>(dest_y + h - 1),
+                    .right = static_cast<coordinate>(dest_x + w - 1)});
 }
 
 void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned const y,
@@ -135,7 +151,7 @@ void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned cons
   auto const pattern = pen.pat[y % 8];
   for (auto x = x0; x <= x1; ++x, ++it) {
     assert(it < store_.end() && "iterator is not within the bitmap");
-    auto const mask = std::byte{1} << (x % 8U);
+    auto const mask = std::byte{0x80U} >> (x % 8U);
     auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;
     *it = it->composite(color);
   }
@@ -157,7 +173,7 @@ void basic_bitmap<rgba>::line_vertical(unsigned const x, unsigned y0, unsigned y
   assert(y0 < y1);
 
   auto index = y0 * stride_ + x;
-  auto const mask = std::byte{1} << (x % 8U);
+  auto const mask = std::byte{0x80U} >> (x % 8U);
   for (auto y = y0; y < y1; ++y) {
     auto const pattern = pen.pat[y % 8];
     auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;

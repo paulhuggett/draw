@@ -9,6 +9,49 @@
 
 A bitmap drawing library: lines, rectangles and text in monochrome and RGBA bitmaps.
 
+## Desktop demos
+
+The [demo](demo/) directory contains small programs that draw into a 128×32 monochrome bitmap and show the result in a terminal.
+
+| Program | What it does |
+| --- | --- |
+| `draw-time` | Draws the current time in the 32-pixel font and prints the bitmap as rows of `0` and `1`. |
+| `draw-all-chars` | Draws as many characters of the 16-pixel font as fit in the bitmap and prints it in the same way. |
+| `draw-curses-count` | Counts upwards in the 32-pixel font, with a bar beneath that fills from 0 to 99 and then starts again. Press `q` to quit. |
+| `draw-curses-rects` | Bounces the word "Hello" around the bitmap. Press Ctrl-C to stop it, or use `-f <n>` to stop after `n` frames. |
+
+The two `curses` programs draw each pixel as a character in the terminal, so make the window at least 128 columns wide and 32 rows high. `draw-curses-rects` also takes `-d <ms>` to set the delay between frames (50 ms by default), `-x <n>` and `-y <n>` to set how far it moves each frame, and `-j` to print each frame as JSON instead of using curses.
+
+### Building
+
+You need CMake, Ninja, a C++23 compiler, Python 3 and, for the two `curses` programs, the ncurses library and headers (on Debian and Ubuntu, `sudo apt-get install libncurses-dev`). The first time CMake runs it downloads the [icubaby](https://github.com/paulhuggett/icubaby) library and GoogleTest, so it needs network access.
+
+From the root of this repository:
+
+```bash
+cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+If ncurses isn't found, the two `curses` programs are skipped and the others are still built.
+
+### Running
+
+The programs are in `build/demo`:
+
+```bash
+build/demo/draw-time
+build/demo/draw-all-chars
+build/demo/draw-curses-count
+build/demo/draw-curses-rects
+```
+
+To run the unit tests, which also run each demo briefly:
+
+```bash
+ctest --test-dir build
+```
+
 ## Raspberry Pi Pico 2 demo
 
 The [pico](pico/) directory contains a driver for 1.3" 240×240 ST7789 SPI displays and a demo program for the Raspberry Pi Pico 2. The demo draws some text, colour bars and a grey gradient, then bounces a ball across the screen at 60 frames per second while showing the frame rate.

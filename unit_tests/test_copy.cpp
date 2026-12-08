@@ -730,6 +730,129 @@ TEST_F(CopyToRGBA, EightPixelWideSource) {
   EXPECT_EQ(dest_bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 3, .right = 7}));
 }
 
+/// Returns true if pixel (x,y) of a monochrome bitmap is set.
+bool mono_pixel(draw::mono_bitmap const& bm, unsigned const x, unsigned const y) {
+  return (bm.store()[(std::size_t{y} * bm.stride()) + (x / 8U)] & (std::byte{0x80} >> (x % 8U))) != std::byte{0};
+}
+
+/// Creates a monochrome bitmap whose pixels are all distinguishable from those of their neighbours. Each row contains
+/// a mixture of whole set bytes, whole clear bytes, and partial bytes so that both the whole-byte fast paths and the
+/// bit-by-bit paths of a copy are exercised.
+std::tuple<std::vector<std::byte>, draw::mono_bitmap> create_irregular_bitmap_and_store(std::uint16_t const width,
+                                                                                        std::uint16_t const height) {
+  auto [store, bmp] = create_bitmap_and_store(width, height);
+  for (auto y = draw::coordinate{0}; y < static_cast<draw::coordinate>(height); ++y) {
+    for (auto x = draw::coordinate{0}; x < static_cast<draw::coordinate>(width); ++x) {
+      // Bytes 1 (mod 3) are solid, bytes 2 (mod 3) are empty; the remainder carry a pattern that varies with y.
+      auto const byte = (x / 8) % 3;
+      auto const on = byte == 1 || (byte == 0 && ((x * 5 + y * 3) % 7) < 3);
+      bmp.set({.x = x, .y = y}, draw::mono_pen{.pat = on ? draw::black : draw::white});
+    }
+  }
+  return {std::move(store), std::move(bmp)};
+}
+
+/// Copies \p source to a new RGBA bitmap of size (dest_width × dest_height) at \p pos and checks the result against a
+/// simple pixel-by-pixel reference implementation. The dirty rectangle must cover exactly the visible part of the
+/// source.
+void check_copy_mono_to_rgba(draw::mono_bitmap const& source, std::uint16_t const dest_width,
+                             std::uint16_t const dest_height, draw::point const pos) {
+  static constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
+  static constexpr auto green = draw::rgba{0x00, 0xFF, 0x00};
+  static constexpr auto blank = draw::rgba_premult{};
+
+  auto [dest_store, dest_bitmap] = create_bitmap32_and_store(dest_width, dest_height);
+  dest_bitmap.copy(source, pos, red, green);
+
+  std::vector<draw::rgba_premult> expected;
+  std::optional<draw::rect> expected_dirty;
+  for (auto y = 0; y < int{dest_height}; ++y) {
+    for (auto x = 0; x < int{dest_width}; ++x) {
+      auto const sx = x - int{pos.x};
+      auto const sy = y - int{pos.y};
+      if (sx < 0 || sy < 0 || sx >= int{source.width()} || sy >= int{source.height()}) {
+        expected.push_back(blank);
+        continue;
+      }
+      expected.push_back(
+          draw::rgba_premult{mono_pixel(source, static_cast<unsigned>(sx), static_cast<unsigned>(sy)) ? red : green});
+      auto const pixel = draw::rect{.top = static_cast<draw::coordinate>(y),
+                                    .left = static_cast<draw::coordinate>(x),
+                                    .bottom = static_cast<draw::coordinate>(y),
+                                    .right = static_cast<draw::coordinate>(x)};
+      expected_dirty = expected_dirty ? expected_dirty->union_rect(pixel) : pixel;
+    }
+  }
+  EXPECT_THAT(dest_bitmap.store(), ElementsAreArray(expected));
+  EXPECT_EQ(dest_bitmap.dirty(), expected_dirty);
+}
+
+TEST(CopyToRGBAClip, OverlapLeftEdge) {
+  for (auto const src_width : {std::uint16_t{16}, std::uint16_t{13}, std::uint16_t{21}}) {
+    auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(src_width, 3U);
+    for (auto offset = draw::coordinate{1}; offset <= 7; ++offset) {
+      SCOPED_TRACE(testing::Message() << "src_width=" << src_width << " x=" << -offset);
+      check_copy_mono_to_rgba(src_bitmap, 24U, 4U, {.x = static_cast<draw::coordinate>(-offset), .y = 1});
+    }
+  }
+}
+
+TEST(CopyToRGBAClip, OverlapLeftEdgeByMoreThanAByte) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(29U, 3U);
+  for (auto offset = draw::coordinate{8}; offset <= 20; ++offset) {
+    SCOPED_TRACE(testing::Message() << "x=" << -offset);
+    check_copy_mono_to_rgba(src_bitmap, 16U, 3U, {.x = static_cast<draw::coordinate>(-offset), .y = 0});
+  }
+}
+
+TEST(CopyToRGBAClip, OverlapRightEdge) {
+  for (auto const src_width : {std::uint16_t{16}, std::uint16_t{13}, std::uint16_t{21}}) {
+    auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(src_width, 3U);
+    for (auto offset = draw::coordinate{1}; offset < static_cast<draw::coordinate>(src_width); ++offset) {
+      SCOPED_TRACE(testing::Message() << "src_width=" << src_width << " visible=" << offset);
+      check_copy_mono_to_rgba(src_bitmap, 20U, 3U, {.x = static_cast<draw::coordinate>(20 - offset), .y = 0});
+    }
+  }
+}
+
+TEST(CopyToRGBAClip, OverlapBothEdges) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(32U, 5U);
+  for (auto offset = draw::coordinate{1}; offset <= 7; ++offset) {
+    SCOPED_TRACE(testing::Message() << "x=" << -offset);
+    check_copy_mono_to_rgba(src_bitmap, 19U, 3U, {.x = static_cast<draw::coordinate>(-offset), .y = -1});
+  }
+}
+
+TEST(CopyToRGBAClip, OverlapTopAndBottomEdges) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(13U, 9U);
+  for (auto y = draw::coordinate{-8}; y < 4; ++y) {
+    SCOPED_TRACE(testing::Message() << "y=" << y);
+    check_copy_mono_to_rgba(src_bitmap, 16U, 4U, {.x = 2, .y = y});
+    check_copy_mono_to_rgba(src_bitmap, 16U, 4U, {.x = -3, .y = y});
+  }
+}
+
+TEST(CopyToRGBAClip, Unclipped) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(21U, 3U);
+  for (auto x = draw::coordinate{0}; x <= 11; ++x) {
+    SCOPED_TRACE(testing::Message() << "x=" << x);
+    check_copy_mono_to_rgba(src_bitmap, 32U, 4U, {.x = x, .y = 1});
+  }
+}
+
+TEST(CopyToRGBAClip, FullyClipped) {
+  auto [src_store, src_bitmap] = create_irregular_bitmap_and_store(13U, 3U);
+  for (auto const pos : {draw::point{.x = -13, .y = 0}, draw::point{.x = -20, .y = 0}, draw::point{.x = 8, .y = 0},
+                         draw::point{.x = 9, .y = 0}, draw::point{.x = 0, .y = -3}, draw::point{.x = 0, .y = -4},
+                         draw::point{.x = 0, .y = 4}, draw::point{.x = 0, .y = 5}, draw::point{.x = -13, .y = -3}}) {
+    SCOPED_TRACE(testing::Message() << "x=" << pos.x << " y=" << pos.y);
+    auto [dest_store, dest_bitmap] = create_bitmap32_and_store(8U, 4U);
+    dest_bitmap.copy(src_bitmap, pos, draw::rgba{0xFF, 0x00, 0x00}, draw::rgba{0x00, 0xFF, 0x00});
+    EXPECT_EQ(dest_bitmap.dirty(), std::nullopt);
+    EXPECT_THAT(dest_bitmap.store(), testing::Each(draw::rgba_premult{}));
+  }
+}
+
 void CopyMonoToMono(draw::point src_size, draw::point dest_size, draw::point pos) {
   if (constexpr auto valid_size = [](draw::point const size) constexpr { return size.x > 0 && size.y > 0; };
       !valid_size(src_size) || !valid_size(dest_size)) {
