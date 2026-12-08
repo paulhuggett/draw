@@ -6,11 +6,6 @@ on:
       - "**.[ch]pp"
       - "**/codacy.yaml"
       - "**.clang-tidy"
-  pull_request:
-    paths:
-      - "**.[ch]pp"
-      - "**/codacy.yaml"
-      - "**.clang-tidy"
   workflow_dispatch:
 
 permissions:
@@ -71,10 +66,22 @@ jobs:
                 -D "CMAKE_CXX_COMPILER=clang++-${CLANG_VERSION}" \
                 -D MIDI2_DEMO=yes
 
+      # The font headers are generated at build time. Build just those so that the sources
+      # that include them can be analyzed.
+      - name: Generate font headers
+        run: |
+          cmake --build "${BUILD_DIR}" --target lib/font/draw/sans16.hpp lib/font/draw/sans32.hpp
+
       - name: Run clang-tidy
         run: |
-          find . -name \*.cpp -not \( -path "./${BUILD_DIR}/*" -or -path "./googletest/*" -or -path "./icubaby/*" -or -path "./benchmark/*" \) -print0 | \
-          xargs -0 -I % "clang-tidy-${CLANG_VERSION}" "-p=${BUILD_DIR}/compile_commands.json" -header-filter=.* % | \
+          # Fail the step if clang-tidy reports an error rather than taking the exit status of tee.
+          set -o pipefail
+          "run-clang-tidy-${CLANG_VERSION}"                                  \
+            -clang-tidy-binary "$(command -v "clang-tidy-${CLANG_VERSION}")" \
+            -p "${BUILD_DIR}"                                                \
+            -j "$(nproc)"                                                    \
+            -header-filter='.*'                                              \
+            "^${PWD}/(?!${BUILD_DIR}/|googletest/|icubaby/|benchmark/).*\.cpp$" | \
           tee -a "${CLANG_TIDY_OUT}"
 
       # Convert the clang-tidy output to a format that the Codacy API accepts
