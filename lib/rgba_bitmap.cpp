@@ -251,8 +251,7 @@ void basic_bitmap<rgba>::line(point p0, point p1, rgba_pen const& pen) noexcept 
     }
     auto const x = static_cast<unsigned>(steep ? minor : major);
     auto const y = static_cast<unsigned>(steep ? major : minor);
-    auto const mask = std::byte{1} << (x % 8U);
-    auto color = (pen.pat[y % 8U] & mask) != std::byte{0} ? pen.foreground : pen.background;
+    auto color = is_set(pen.pat[y % 8U], x) ? pen.foreground : pen.background;
     color.a = static_cast<std::uint8_t>(((color.a * weight) + (den / 2)) / den);
     if (color.a == 0U) {
       return;
