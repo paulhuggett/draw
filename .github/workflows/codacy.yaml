@@ -66,6 +66,12 @@ jobs:
                 -D "CMAKE_CXX_COMPILER=clang++-${CLANG_VERSION}" \
                 -D MIDI2_DEMO=yes
 
+      # The font headers are generated at build time. Build just those so that the sources
+      # that include them can be analyzed.
+      - name: Generate font headers
+        run: |
+          cmake --build "${BUILD_DIR}" --target lib/font/draw/sans16.hpp lib/font/draw/sans32.hpp
+
       - name: Run clang-tidy
         run: |
           # Fail the step if clang-tidy reports an error rather than taking the exit status of tee.
