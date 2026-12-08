@@ -335,7 +335,16 @@ namespace {
 
 }  // end anonymous namespace
 
+bool st7789::full_refresh_due() const noexcept {
+  return cfg_.full_refresh_interval_ms > 0U &&
+         time_us_64() - last_full_refresh_us_ >= std::uint64_t{cfg_.full_refresh_interval_ms} * 1000U;
+}
+
 void st7789::update(draw::rgba_bitmap& bm) {
+  if (this->full_refresh_due()) {
+    this->refresh(bm);
+    return;
+  }
   if (auto const& dirty = bm.dirty()) {
     if (auto const r = clip(*dirty, bm.width(), bm.height())) {
       this->send_rect(*r, rgba_rows(bm));
@@ -345,6 +354,7 @@ void st7789::update(draw::rgba_bitmap& bm) {
 }
 
 void st7789::refresh(draw::rgba_bitmap& bm) {
+  last_full_refresh_us_ = time_us_64();
   if (auto const r = clip(bm.bounds(), bm.width(), bm.height())) {
     this->send_rect(*r, rgba_rows(bm));
   }
@@ -352,6 +362,10 @@ void st7789::refresh(draw::rgba_bitmap& bm) {
 }
 
 void st7789::update(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const background) {
+  if (this->full_refresh_due()) {
+    this->refresh(bm, foreground, background);
+    return;
+  }
   if (auto const& dirty = bm.dirty()) {
     if (auto const r = clip(*dirty, bm.width(), bm.height())) {
       this->send_rect(*r, mono_rows(bm, foreground, background));
@@ -361,6 +375,7 @@ void st7789::update(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const
 }
 
 void st7789::refresh(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const background) {
+  last_full_refresh_us_ = time_us_64();
   if (auto const r = clip(bm.bounds(), bm.width(), bm.height())) {
     this->send_rect(*r, mono_rows(bm, foreground, background));
   }

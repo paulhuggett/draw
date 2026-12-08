@@ -64,8 +64,10 @@ using rgb565 = std::uint16_t;
 /// modules with GND/VCC/SCL/SDA/RES/DC/BLK pins).
 ///
 /// Pixels are sent using DMA from a pair of line buffers so that conversion of
-/// one line overlaps with the transmission of the previous line. Only the
-/// "dirty" area of a bitmap is sent to the display.
+/// one line overlaps with the transmission of the previous line. Normally only the
+/// "dirty" area of a bitmap is sent to the display, but every so often the whole
+/// bitmap is sent so that the display recovers from any data lost or corrupted in
+/// transmission.
 class st7789 {
 public:
   static constexpr std::uint16_t width = 240U;
@@ -90,6 +92,9 @@ public:
     bool invert = true;
     /// Set if the panel's red and blue channels are swapped.
     bool bgr = false;
+    /// How often, in milliseconds, update() sends the whole bitmap rather than only its
+    /// dirty area. Zero means that update() only ever sends the dirty area.
+    std::uint32_t full_refresh_interval_ms = 1000U;
   };
 
   explicit st7789(config const& cfg);
@@ -114,10 +119,13 @@ public:
 
   /// Sends the dirty area of the bitmap to the display and then marks the bitmap as clean.
   /// The bitmap's top-left corner is placed at the top-left of the display; pixels outside
-  /// the display are clipped.
+  /// the display are clipped. If config::full_refresh_interval_ms has passed since the
+  /// whole bitmap was last sent, the whole bitmap is sent instead, even if nothing in it
+  /// has changed.
   void update(draw::rgba_bitmap& bm);
   /// Sends the dirty area of a monochrome bitmap to the display and then marks the bitmap
   /// as clean. Set pixels are drawn in the foreground colour, clear pixels in the background.
+  /// Like the RGBA version, it periodically sends the whole bitmap.
   void update(draw::mono_bitmap& bm, rgb565 foreground, rgb565 background);
 
   /// Sends the whole of the bitmap regardless of its dirty area.
@@ -137,6 +145,8 @@ private:
   void deselect() const;
   void wait_idle() const;
   void start_dma(std::span<std::uint8_t const> data) const;
+  /// Returns true if update() should send the whole bitmap rather than only its dirty area.
+  [[nodiscard]] bool full_refresh_due() const noexcept;
 
   /// Clips \p r to the display and the bitmap of the given size. Returns nullopt if nothing is left.
   [[nodiscard]] static std::optional<draw::rect> clip(draw::rect const& r, std::uint16_t bm_width,
@@ -152,6 +162,8 @@ private:
   unsigned actual_baudrate_ = 0U;
   int dma_channel_ = -1;
   draw::point offset_{};
+  /// When the whole of a bitmap was last sent, as returned by time_us_64().
+  std::uint64_t last_full_refresh_us_ = 0U;
   std::array<std::array<std::uint8_t, std::size_t{width} * 2U>, 2U> line_buffers_{};
 };
 

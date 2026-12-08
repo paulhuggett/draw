@@ -131,23 +131,17 @@ private:
   point velocity_{.x = 3, .y = 2};
 };
 
-/// Shows the frame rate and the longest time taken to update the display, both on the
-/// display and over stdio.
-void show_stats(draw::rgba_bitmap& bm, draw::glyph_cache& gc, st7789& display, unsigned const frames,
+/// Shows the frame rate in the bitmap. The frame rate and the longest time taken to update
+/// the display are also written to stdio.
+void show_stats(draw::rgba_bitmap& bm, draw::glyph_cache& gc, st7789 const& display, unsigned const frames,
                 std::int64_t const max_update_us) {
-  std::array<char, 64> buffer{};
-  auto const append = [&buffer](char* out, std::string_view const s) {
-    return std::copy_n(s.data(), std::min(s.size(), static_cast<std::size_t>(buffer.end() - out)), out);
-  };
-  auto* out = append(buffer.data(), "fps: ");
-  out = std::to_chars(out, buffer.end(), frames).ptr;
-  out = append(out, "  update: ");
-  out = std::to_chars(out, buffer.end(), max_update_us).ptr;
-  out = append(out, " \u{B5}s");
+  constexpr std::string_view prefix = "fps: ";
+  std::array<char, 16> buffer{};
+  auto* out = std::ranges::copy(prefix, buffer.data()).out;
+  out = std::to_chars(out, buffer.data() + buffer.size(), frames).ptr;
   bm.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
   draw::draw_string(bm, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
                     {.x = 8, .y = 220}, white, black);
-  display.update(bm);
   std::printf("fps: %u, longest update: %lld us (SPI %u Hz)\n", frames, static_cast<long long>(max_update_us),
               display.baudrate());
 }
@@ -182,17 +176,19 @@ int main() {
     next_frame = delayed_by_us(next_frame, frame_period_us);
 
     b.step(bitmap);
-    auto const start = get_absolute_time();
-    display.update(bitmap);
-    max_update_us = std::max(max_update_us, absolute_time_diff_us(start, get_absolute_time()));
-    ++frames;
-
-    // Once a second, report the frame rate and update time.
+    // Once a second, report the frame rate and update time. The text is sent to the display
+    // with the ball so that the time this takes is measured too.
     if (auto const now = get_absolute_time(); absolute_time_diff_us(last_report, now) >= 1'000'000) {
       show_stats(bitmap, gc, display, frames, max_update_us);
       frames = 0U;
       max_update_us = 0;
       last_report = now;
     }
+
+    // Every update is timed, including the driver's periodic full refresh.
+    auto const start = get_absolute_time();
+    display.update(bitmap);
+    max_update_us = std::max(max_update_us, absolute_time_diff_us(start, get_absolute_time()));
+    ++frames;
   }
 }

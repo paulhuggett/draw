@@ -94,7 +94,7 @@ Once the demo is running, later builds can be loaded without pressing BOOTSEL. T
 picotool load -f -x build_pico/draw-st7789-demo.uf2
 ```
 
-The demo also prints its frame rate and display update time over USB serial once a second. On macOS, view it with:
+The demo also prints its frame rate and longest display update time over USB serial once a second. The longest update is usually the driver's once-a-second full refresh, which sends the whole display rather than only what changed (see [Using the driver](pico/README.md#using-the-driver)). On macOS, view the output with:
 
 ```bash
 screen /dev/cu.usbmodem* 115200
