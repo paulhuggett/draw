@@ -47,6 +47,7 @@ target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/tracer.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/types.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/uinteger.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/wu_line.hpp"
 
   basic_bitmap.cpp
   gray_bitmap.cpp

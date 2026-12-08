@@ -50,6 +50,7 @@
 #include "draw/basic_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/types.hpp"
+#include "draw/wu_line.hpp"
 
 namespace {
 
@@ -330,83 +331,19 @@ void basic_bitmap<std::uint8_t>::line(point p0, point p1, gray_pen const& pen) n
     this->line_vertical(p0.x, p0.y, p1.y, pen);
     return;
   }
-  this->line_diagonal(p0, p1, pen);
-}
-
-void basic_bitmap<std::uint8_t>::line_diagonal(point const p0, point const p1, gray_pen const& pen) noexcept {
-  // If the line's bounding box lies entirely outside the bitmap, there's nothing to draw.
-  if (std::max(p0.x, p1.x) < 0 || std::min(p0.x, p1.x) >= width_ || std::max(p0.y, p1.y) < 0 ||
-      std::min(p0.y, p1.y) >= height_) {
-    return;
-  }
-
-  // An anti-aliased line using Xiaolin Wu's algorithm. This follows the RGBA implementation step for step; see
-  // basic_bitmap<rgba>::line() for a fuller description.
-  //
-  // We step one pixel at a time along the "major" axis (x for a shallow line, y for a steep one). At each step the
-  // ideal line crosses the "minor" axis at an exact fraction, whole + rem/den: 'whole' selects the first of two
-  // pixels and rem/den is the coverage of the second (the first receives the remainder). A grayscale bitmap has no
-  // alpha channel so each pixel's coverage is used as the opacity with which the pen's intensity is blended over
-  // the existing pixel.
-  bool const steep = std::abs(p1.y - p0.y) > std::abs(p1.x - p0.x);
-  // (major, minor) coordinates of the two end points.
-  std::int32_t maj0 = steep ? p0.y : p0.x;
-  std::int32_t min0 = steep ? p0.x : p0.y;
-  std::int32_t maj1 = steep ? p1.y : p1.x;
-  std::int32_t min1 = steep ? p1.x : p1.y;
-  if (maj0 > maj1) {
-    std::swap(maj0, maj1);
-    std::swap(min0, min1);
-  }
-  // The horizontal and vertical cases were handled above, so the line has extent along the major axis.
-  assert(maj1 > maj0);
-  std::int64_t const den = maj1 - maj0;
-  std::int64_t const dminor = min1 - min0;  // Signed: the line may ascend or descend along the minor axis.
-
-  auto const major_limit = static_cast<std::int32_t>(steep ? height_ : width_);
-  auto const minor_limit = static_cast<std::int32_t>(steep ? width_ : height_);
-
-  // Clip along the major axis: only the steps that lie within the bitmap are visited. The position along the
-  // minor axis is computed from the original end points, so clipping doesn't change the slope of the line.
-  auto const first = std::max(maj0, std::int32_t{0});
-  auto const last = std::min(maj1, major_limit - 1);
-
-  std::optional<rect> modified;
-  // Blends the pen's intensity into the pixel whose (major, minor) position is given with opacity 'weight'/'den'.
-  auto const plot = [&](std::int32_t const major, std::int32_t const minor, std::int64_t const weight) {
-    if (minor < 0 || minor >= minor_limit) {
-      return;  // Clip along the minor axis.
-    }
-    auto const x = static_cast<unsigned>(steep ? minor : major);
-    auto const y = static_cast<unsigned>(steep ? major : minor);
-    auto const alpha = static_cast<std::uint8_t>(((0xFF * weight) + (den / 2)) / den);
-    if (alpha == 0U) {
-      return;
-    }
-    auto const index = (std::size_t{y} * stride_) + x;
-    assert(index < store_.size() && "index is not within the bitmap");
-    store_[index] = blend(store_[index], is_set(pen.pat[y % 8U], x) ? pen.foreground : pen.background, alpha);
-
-    auto const p = point{.x = static_cast<coordinate>(x), .y = static_cast<coordinate>(y)};
-    auto const pr = rect{.top = p.y, .left = p.x, .bottom = p.y, .right = p.x};
-    modified = modified ? modified->union_rect(pr) : pr;
-  };
-
-  for (auto major = first; major <= last; ++major) {
-    // The ideal line crosses this major-axis step at minor = min0 + dminor * (major - maj0) / den. Split that into
-    // a whole part (rounded toward negative infinity) and a remainder in [0, den).
-    auto const num = dminor * (major - maj0);
-    auto whole = num / den;
-    auto rem = num % den;
-    if (rem < 0) {
-      rem += den;
-      --whole;
-    }
-    auto const minor = static_cast<std::int32_t>(min0 + whole);
-    plot(major, minor, den - rem);
-    plot(major, minor + 1, rem);
-  }
-
+  // An anti-aliased line. A grayscale bitmap has no alpha channel so each pixel's coverage is used as the opacity
+  // with which the pen's intensity is blended over the existing pixel.
+  auto const modified = details::wu_line(
+      p0, p1, width_, height_, [this, &pen](unsigned const x, unsigned const y, details::coverage const cov) {
+        auto const alpha = cov.scale(0xFF);
+        if (alpha == 0U) {
+          return false;
+        }
+        auto const index = (std::size_t{y} * stride_) + x;
+        assert(index < store_.size() && "index is not within the bitmap");
+        store_[index] = blend(store_[index], is_set(pen.pat[y % 8U], x) ? pen.foreground : pen.background, alpha);
+        return true;
+      });
   if (modified) {
     this->mark_dirty(*modified);
   }

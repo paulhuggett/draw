@@ -169,8 +169,6 @@ private:
   void fill_row(unsigned x0, unsigned x1, unsigned y, gray_pen const& pen) noexcept;
   void line_horizontal(coordinate x0, coordinate x1, coordinate y, gray_pen const& pen) noexcept;
   void line_vertical(coordinate x, coordinate y0, coordinate y1, gray_pen const& pen) noexcept;
-  /// Draws an anti-aliased line which is neither horizontal nor vertical.
-  void line_diagonal(point p0, point p1, gray_pen const& pen) noexcept;
   void copy_mono(basic_bitmap<bool> const& source, point dest_pos, std::uint8_t foreground,
                  std::optional<std::uint8_t> background) noexcept;
 
