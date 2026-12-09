@@ -272,11 +272,10 @@ basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
   assert(face_ != nullptr && "The font has been moved from");
   assert(store.size() >= this->glyph_store_size() && "The glyph store is too small");
   auto const pixels = traits<Color>::pixels(store);
-  auto const empty = basic_glyph_image<Color>{.bitmap = bitmap_type{pixels, 0U, 0U}, .offset = point{}};
   FT_GlyphSlot const slot = face_->glyph;
   if (FT_Load_Glyph(face_, this->glyph_index(code_point), traits<Color>::load_flags) != FT_Err_Ok ||
       slot->format != FT_GLYPH_FORMAT_OUTLINE) {
-    return empty;  // LCOV_EXCL_LINE
+    return {};  // LCOV_EXCL_LINE
   }
   FT_Outline& outline = slot->outline;
   FT_BBox cbox{};
@@ -288,7 +287,7 @@ basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
   auto const height =
       static_cast<std::uint16_t>(std::min(pixels_26_6(y_max - floor_26_6(cbox.yMin)), FT_Pos{max_height_}));
   if (width == 0U || height == 0U) {
-    return empty;
+    return {};  // An empty glyph: there is nothing to draw.
   }
 
   bitmap_type const bitmap{pixels, width, height};
@@ -308,7 +307,7 @@ basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
   target.num_grays = traits<Color>::num_grays;
   target.pixel_mode = traits<Color>::pixel_mode;
   if (FT_Outline_Get_Bitmap(slot->library, &outline, &target) != FT_Err_Ok) {
-    return empty;  // LCOV_EXCL_LINE
+    return {};  // LCOV_EXCL_LINE
   }
   return basic_glyph_image<Color>{.bitmap = bitmap,
                                   .offset = point{.x = clamp_to<coordinate>(pixels_26_6(x_min)),
