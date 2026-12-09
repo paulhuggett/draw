@@ -34,65 +34,109 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <ranges>
 #include <span>
-#include <vector>
+#include <type_traits>
 
+// icubaby dependency
+#include "icubaby/icubaby.hpp"
+
+// Local includes
 #include "draw/font.hpp"
+#include "draw/glyph_font.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/plru_cache.hpp"
 
 namespace draw {
 
+namespace details {
+
+/// The font type held by a range of fonts or of references to fonts.
+template <std::ranges::input_range Range>
+using range_font_t =
+    std::remove_cvref_t<std::unwrap_reference_t<std::ranges::range_value_t<std::remove_cvref_t<Range>>>>;
+
+}  // end namespace details
+
+/// Holds a small number of recently drawn glyphs. Each glyph occupies one of a fixed number of equally sized slots
+/// in a block of memory supplied by the caller. Glyphs from more than one font may share a cache provided that the
+/// fonts have distinct cache IDs and that the slots are large enough for the glyphs of every font.
 class glyph_cache {
 private:
   template <std::ranges::input_range FontsRange>
   [[nodiscard]] static constexpr std::size_t get_store_size(FontsRange&& fonts) noexcept {
-    return std::ranges::max(std::forward<FontsRange>(fonts) | std::views::transform(glyph_cache::get_font_store_size));
+    using font_type = details::range_font_t<FontsRange>;
+    return std::ranges::max(std::forward<FontsRange>(fonts) | std::views::transform([](auto const& f) {
+                              return static_cast<font_type const&>(f).glyph_store_size();
+                            }));
   }
 
 public:
+  /// Creates a cache whose slots are large enough for the glyphs of every font in a range.
   template <std::ranges::input_range Range>
-    requires std::is_same_v<
-                 std::remove_cvref_t<std::unwrap_reference_t<std::ranges::range_value_t<std::remove_cvref_t<Range>>>>,
-                 font>
+    requires glyph_font<details::range_font_t<Range>>
   constexpr glyph_cache(Range&& fonts, std::span<std::byte> const& store) noexcept
-      : store_size_{get_store_size(std::forward<Range>(fonts))}, store_{store} {
-    assert(store_.size_bytes() >= store_size_);
+      : glyph_cache(get_store_size(std::forward<Range>(fonts)), store) {}
+
+  /// Creates a cache whose slots are large enough for the glyphs of a single font.
+  template <glyph_font Font>
+  constexpr glyph_cache(Font const& f, std::span<std::byte> const& store) noexcept
+      : glyph_cache(f.glyph_store_size(), store) {}
+
+  /// Creates a cache with slots of the given size. Use this when the cache will hold glyphs from fonts of different
+  /// types.
+  ///
+  /// \param slot_size  The number of bytes in each slot: the largest glyph_store_size() of the fonts to be cached
+  /// \param store  Memory for the cached glyphs: at least get_size(slot_size) bytes
+  constexpr glyph_cache(std::size_t const slot_size, std::span<std::byte> const& store) noexcept
+      : store_size_{slot_size}, store_{store} {
+    assert(store_.size_bytes() >= get_size(slot_size) && "The glyph cache store is too small");
   }
 
-  constexpr glyph_cache(font const& f, std::span<std::byte> const& store) noexcept
-      : glyph_cache(std::ranges::views::single(std::cref(f)), store) {}
+  /// Returns the rendered glyph for \p code_point in font \p f, rendering it if it is not in the cache.
+  ///
+  /// The returned reference remains valid until the next call to get().
+  template <glyph_font Font>
+  [[nodiscard]] glyph_image const& get(Font const& f, char32_t const code_point) {
+    assert(f.glyph_store_size() <= store_size_ && "The font's glyphs are too large for this cache");
+    auto const key =
+        (static_cast<std::uint32_t>(f.cache_id()) << icubaby::code_point_bits) | static_cast<std::uint32_t>(code_point);
+    return cache_.access(key, [this, &f, code_point](std::uint32_t const /*key*/, std::size_t const index) {
+      // Called when the glyph was not found in the cache.
+      return f.render(code_point, this->slot(index));
+    });
+  }
 
-  /// Returns a bitmap containing the rendered glyph from the supplied font.
-  [[nodiscard]] mono_bitmap const& get(font const& f, char32_t code_point);
-
+  /// Returns the number of bytes of store needed for a cache holding glyphs from a range of fonts.
   template <std::ranges::input_range FontsRange>
-    requires std::is_same_v<
-        std::remove_cvref_t<std::unwrap_reference_t<std::ranges::range_value_t<std::remove_cvref_t<FontsRange>>>>, font>
+    requires glyph_font<details::range_font_t<FontsRange>>
   [[nodiscard]] static constexpr std::size_t get_size(FontsRange&& fonts) noexcept {
-    return decltype(cache_)::max_size() * glyph_cache::get_store_size(std::forward<FontsRange>(fonts));
+    return get_size(glyph_cache::get_store_size(std::forward<FontsRange>(fonts)));
   }
-  [[nodiscard]] static constexpr std::size_t get_size(font const& f) noexcept {
-    auto const fonts = std::ranges::views::single(std::cref(f));
-    return get_size(fonts);
+  /// Returns the number of bytes of store needed for a cache holding glyphs from a single font.
+  template <glyph_font Font>
+  [[nodiscard]] static constexpr std::size_t get_size(Font const& f) noexcept {
+    return get_size(f.glyph_store_size());
+  }
+  /// Returns the number of bytes of store needed for a cache whose slots are \p slot_size bytes.
+  [[nodiscard]] static constexpr std::size_t get_size(std::size_t const slot_size) noexcept {
+    return decltype(cache_)::max_size() * slot_size;
   }
 
 private:
-  /// Renders an individual glyph into the supplied bitmap.
-  [[nodiscard]] static mono_bitmap render(font const& f, char32_t code_point, std::span<std::byte> bitmap_store);
-
-  /// Returns the number of bytes required for the largest glyph in the supplied font.
-  [[nodiscard]] static constexpr std::size_t get_font_store_size(font const& f) noexcept {
-    std::size_t const stride = (f.widest + 7U) / 8U;
-    auto const pixel_height = f.height * 8U;
-    return stride * pixel_height;
+  /// Returns the memory for the cache slot with the given index.
+  [[nodiscard]] std::span<std::byte> slot(std::size_t const index) const noexcept {
+    assert((index + 1U) * store_size_ <= store_.size() && "The slot is not within the store");
+    return store_.subspan(index * store_size_, store_size_);
   }
 
   /// The size of the largest glyph that can be held by the cache.
   std::size_t store_size_;
   /// A block of memory that is large enough to contain a full cache of the largest glyph in the font.
   std::span<std::byte> store_;
-  plru_cache<std::uint32_t, mono_bitmap, 8U, 2U> cache_;
+  plru_cache<std::uint32_t, glyph_image, 8U, 2U> cache_;
 };
 
 }  // end namespace draw

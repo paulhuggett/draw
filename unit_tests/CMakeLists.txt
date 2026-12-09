@@ -104,6 +104,9 @@ target_sources(draw-unit-tests
     test_rgba_paint_rect.cpp
     test_text.cpp
 )
+if (DRAW_FREETYPE)
+  target_sources(draw-unit-tests PRIVATE test_ft_font.cpp)
+endif()
 target_compile_definitions(draw-unit-tests PRIVATE DRAW_FUZZ_TESTS=$<BOOL:${DRAW_FUZZ_TESTS}>)
 setup_target(draw-unit-tests PEDANTIC $<NOT:$<BOOL:${DRAW_FUZZ_TESTS}>>)
 

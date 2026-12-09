@@ -39,8 +39,10 @@
 
 #if defined(__clang__) && __clang__
 #define DRAW_NONNULL _Nonnull
+#define DRAW_NULLABLE _Nullable
 #else
 #define DRAW_NONNULL
+#define DRAW_NULLABLE
 #endif
 
 namespace draw {

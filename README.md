@@ -24,7 +24,7 @@ The two `curses` programs draw each pixel as a character in the terminal, so mak
 
 ### Building
 
-You need CMake, Ninja, a C++23 compiler, Python 3 and, for the two `curses` programs, the ncurses library and headers (on Debian and Ubuntu, `sudo apt-get install libncurses-dev`). The first time CMake runs it downloads the [icubaby](https://github.com/paulhuggett/icubaby) library and GoogleTest, so it needs network access.
+You need CMake, Ninja, a C++23 compiler, Python 3 and, for the two `curses` programs, the ncurses library and headers (on Debian and Ubuntu, `sudo apt-get install libncurses-dev`). The first time CMake runs it downloads the [icubaby](https://github.com/paulhuggett/icubaby) library, [FreeType](https://freetype.org) and GoogleTest, so it needs network access. To build without FreeType, add `-D DRAW_FREETYPE=No`.
 
 From the root of this repository:
 
@@ -51,6 +51,22 @@ To run the unit tests, which also run each demo briefly:
 ```bash
 ctest --test-dir build
 ```
+
+## TrueType fonts
+
+As well as its own bitmap fonts, the library can draw text in a TrueType font using [FreeType](https://freetype.org). The font file is built into the program, so nothing is read from disk at run time. [DejaVu Sans](lib/font/dejavu/) is included as `draw::dejavu_sans_ttf`. FreeType is enabled by the `DRAW_FREETYPE` CMake option, which is on by default for desktop builds and off for the Pico.
+
+Glyphs are rendered at one bit per pixel the first time they are drawn and kept in the glyph cache, just like glyphs from the bitmap fonts:
+
+```cpp
+auto library = draw::ft_library::create();
+auto font = draw::ft_font::create(*library, draw::dejavu_sans_ttf, /*id=*/0x10, /*pixel_height=*/16);
+std::vector<std::byte> cache_store(draw::glyph_cache::get_size(*font));
+draw::glyph_cache gc{*font, cache_store};
+draw::draw_string(bitmap, gc, *font, u8"Hello", draw::point{.x = 0, .y = 0}, draw::transfer_mode::mode_or);
+```
+
+Each font sharing a glyph cache needs its own ID. A cache can hold glyphs from both kinds of font if its slots are large enough for both: pass `std::max(draw::sans16.glyph_store_size(), font->glyph_store_size())` to `glyph_cache::get_size()` and to the `glyph_cache` constructor.
 
 ## Raspberry Pi Pico 2 demo
 

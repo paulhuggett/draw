@@ -31,13 +31,17 @@
 #ifndef DRAW_FONT_HPP
 #define DRAW_FONT_HPP
 
+#include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <unordered_map>
 
+#include "draw/glyph_font.hpp"
 #include "draw/iumap.hpp"
 #include "draw/types.hpp"
 
@@ -133,8 +137,8 @@ struct font {
   // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
   std::uint8_t id = 0U;  ///< A unique ID for the font
   std::uint8_t baseline = 0U;
-  std::uint8_t widest = 0U;      ///< The width in pixels of the widest glyph in the font.
-  std::uint8_t height : 4 = 0U;  ///< Height of a glyph (measured in bytes rather than pixels).
+  std::uint8_t widest = 0U;       ///< The width in pixels of the widest glyph in the font.
+  std::uint8_t height : 4 = 0U;   ///< Height of a glyph (measured in bytes rather than pixels).
   std::uint8_t spacing : 4 = 0U;  ///< The default number of pixels between glyphs (before kerning adjustment).
 
   using glyph_map = iumap<std::uint32_t, glyph, 256U, details::glyph_hasher>;
@@ -162,7 +166,53 @@ struct font {
     }
     return &pos->second;
   }
+
+  // The members below allow the font to be used by the glyph cache and text functions. See the glyph_font concept.
+
+  /// Returns the value used to distinguish this font's glyphs in a glyph cache.
+  [[nodiscard]] constexpr std::uint8_t cache_id() const noexcept { return id; }
+
+  /// Returns the number of bytes required to hold the largest glyph in the font.
+  [[nodiscard]] constexpr std::size_t glyph_store_size() const noexcept {
+    std::size_t const stride = (widest + 7U) / 8U;
+    auto const pixel_height = height * 8U;
+    return stride * pixel_height;
+  }
+
+  /// Returns the number of pixels between the preceding glyph and the glyph for \p code_point, allowing for any
+  /// kerning between them. There is no space before the first glyph of a string.
+  ///
+  /// \param prev_code_point  The preceding code point or std::nullopt if \p code_point begins a string
+  /// \param code_point  The code point being drawn
+  [[nodiscard]] constexpr coordinate space_before(std::optional<char32_t> const prev_code_point,
+                                                  char32_t const code_point) const {
+    if (!prev_code_point.has_value()) {
+      return 0;
+    }
+    auto space = static_cast<coordinate>(spacing);
+    auto const& kerns = find_glyph(code_point)->kerns;
+    if (auto const kern_pos = std::ranges::find_if(
+            kerns, [&prev_code_point](kerning_pair const& kp) { return kp.preceding == *prev_code_point; });
+        kern_pos != std::end(kerns)) {
+      space -= static_cast<coordinate>(kern_pos->distance);
+    }
+    return space;
+  }
+
+  /// Returns the width of the glyph for \p code_point in pixels. It does not include any inter-character spacing.
+  [[nodiscard]] constexpr coordinate advance(char32_t const code_point) const {
+    return static_cast<coordinate>(width(*find_glyph(code_point)));
+  }
+
+  /// Renders the glyph for \p code_point into the supplied store.
+  ///
+  /// \param code_point  The code point whose glyph is to be rendered
+  /// \param store  Memory to hold the glyph's bitmap; at least glyph_store_size() bytes
+  /// \returns The rendered glyph
+  [[nodiscard]] glyph_image render(char32_t code_point, std::span<std::byte> store) const;
 };
+
+static_assert(glyph_font<font>);
 
 constexpr std::array<kerning_pair const, 0> empty_kern;
 

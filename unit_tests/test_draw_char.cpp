@@ -96,7 +96,7 @@ TEST(DrawChar, Basic) {
                                           0b01000000_b,  // [14]
                                           0b10000000_b   // [15]
                                           ));
-  EXPECT_EQ(bitmap.dirty(), gc.get(minimal, character).bounds());
+  EXPECT_EQ(bitmap.dirty(), gc.get(minimal, character).bitmap.bounds());
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 15, .right = 1}));
 }
 TEST(DrawChar, A) {
@@ -125,7 +125,7 @@ TEST(DrawChar, A) {
                                           0b00000000_b, 0b00000000_b,  // [14]
                                           0b00000000_b, 0b00000000_b   // [15]
                                           ));
-  EXPECT_EQ(bitmap.dirty(), gc.get(font, character).bounds());
+  EXPECT_EQ(bitmap.dirty(), gc.get(font, character).bitmap.bounds());
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 15, .right = 10}));
 }
 TEST(DrawChar, Sans32A_Sans16A) {
@@ -136,7 +136,7 @@ TEST(DrawChar, Sans32A_Sans16A) {
   draw::glyph_cache gc{draw::all_fonts, glyph_cache_store};
   constexpr auto character = U'A';
   draw::draw_char(bitmap, gc, draw::sans16, character, draw::point{.x = 0, .y = 0}, draw::transfer_mode::mode_or);
-  EXPECT_EQ(bitmap.dirty(), gc.get(draw::sans16, character).bounds());
+  EXPECT_EQ(bitmap.dirty(), gc.get(draw::sans16, character).bitmap.bounds());
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 15, .right = 10}));
   draw::draw_char(bitmap, gc, draw::sans32, character,
                   draw::point{.x = static_cast<draw::coordinate>(draw::char_width(draw::sans16, character)), .y = 0},
@@ -207,7 +207,7 @@ TEST(DrawChar, RGBATarget) {
       b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b,  // [15]
   };
   EXPECT_THAT(bitmap.store(), testing::ElementsAreArray(expected));
-  EXPECT_EQ(bitmap.dirty(), gc.get(font, character).bounds());
+  EXPECT_EQ(bitmap.dirty(), gc.get(font, character).bitmap.bounds());
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 15, .right = 10}));
 }
 
@@ -244,7 +244,7 @@ TEST(DrawChar, ReusedCacheSlotIsClean) {
         // A glyph rendered into a brand new (zeroed) cache is the reference.
         std::vector fresh_store{draw::glyph_cache::get_size(draw::all_fonts), std::byte{0U}};
         draw::glyph_cache fresh{draw::all_fonts, fresh_store};
-        EXPECT_EQ(rows(shared.get(font, c)), rows(fresh.get(font, c)))
+        EXPECT_EQ(rows(shared.get(font.get(), c).bitmap), rows(fresh.get(font.get(), c).bitmap))
             << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
       }
     }

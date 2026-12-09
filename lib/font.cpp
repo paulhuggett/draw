@@ -1,10 +1,10 @@
-//===- lib/glyph_cache.cpp ------------------------------------------------===//
-//*        _             _                      _           *
-//*   __ _| |_   _ _ __ | |__     ___ __ _  ___| |__   ___  *
-//*  / _` | | | | | '_ \| '_ \   / __/ _` |/ __| '_ \ / _ \ *
-//* | (_| | | |_| | |_) | | | | | (_| (_| | (__| | | |  __/ *
-//*  \__, |_|\__, | .__/|_| |_|  \___\__,_|\___|_| |_|\___| *
-//*  |___/   |___/|_|                                       *
+//===- lib/font.cpp -------------------------------------------------------===//
+//*   __             _    *
+//*  / _| ___  _ __ | |_  *
+//* | |_ / _ \| '_ \| __| *
+//* |  _| (_) | | | | |_  *
+//* |_|  \___/|_| |_|\__| *
+//*                       *
 //===----------------------------------------------------------------------===//
 // SPDX-FileCopyrightText: Copyright © 2025 Paul Bowen-Huggett
 // SPDX-License-Identifier: MIT
@@ -28,17 +28,15 @@
 // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
-#include "draw/glyph_cache.hpp"
+#include "draw/font.hpp"
 
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-// icubaby dependency
-#include "icubaby/icubaby.hpp"
-
 // Local includes
+#include "draw/glyph_font.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/tracer.hpp"
 #include "draw/types.hpp"
@@ -53,32 +51,19 @@ namespace {
 
 namespace draw {
 
-mono_bitmap const& glyph_cache::get(font const& f, char32_t const code_point) {
-  auto const key =
-      (static_cast<std::uint32_t>(f.id) << icubaby::code_point_bits) | static_cast<std::uint32_t>(code_point);
-  return cache_.access(key, [this, &f, code_point](std::uint32_t const /*key*/, std::size_t const index) {
-    // Called when a glyph was not found in the cache.
-    using difference_type = decltype(store_)::difference_type;
-    auto const begin = std::begin(store_) + static_cast<difference_type>(index * store_size_);
-    auto const end = begin + static_cast<difference_type>(store_size_);
-    assert(end <= std::end(store_));
-    return glyph_cache::render(f, code_point, std::span{begin, end});
-  });
-}
-
-mono_bitmap glyph_cache::render(font const& f, char32_t const code_point, std::span<std::byte> bitmap_store) {
+glyph_image font::render(char32_t const code_point, std::span<std::byte> bitmap_store) const {
   // Enable to inspect the unpacking and rotation of the font data.
   // ReSharper disable once CppTooWideScope
   constexpr tracer<false> trace;
 
-  auto const height = static_cast<std::uint16_t>(f.height * 8U);
-  auto const* const glyph = f.find_glyph(code_point);
+  auto const pixel_height = static_cast<std::uint16_t>(this->height * 8U);
+  auto const* const glyph = this->find_glyph(code_point);
   auto const black_pen = mono_pen{};
 
   auto const& bitmaps = glyph->bm;
-  auto const width = f.width(*glyph);
-  mono_bitmap bitmap{bitmap_store, width, height};
-  for (auto y = std::size_t{0U}; y < height; ++y) {
+  auto const width = this->width(*glyph);
+  mono_bitmap bitmap{bitmap_store, width, pixel_height};
+  for (auto y = std::size_t{0U}; y < pixel_height; ++y) {
     trace("|");
 
     auto x = 0U;
@@ -88,7 +73,7 @@ mono_bitmap glyph_cache::render(font const& f, char32_t const code_point, std::s
       for (; x < (width & ~0b111U); x += 8U) {
         auto pixels = std::byte{0U};
         for (auto bit = 0U; bit < 8U; ++bit) {
-          auto const src_index = ((x + bit) * f.height) + (y / 8U);
+          auto const src_index = ((x + bit) * this->height) + (y / 8U);
           assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
           if ((bitmaps[src_index] & (std::byte{1U} << (y % 8U))) != std::byte{0U}) {
             pixels |= std::byte{0x80U} >> bit;
@@ -112,7 +97,7 @@ mono_bitmap glyph_cache::render(font const& f, char32_t const code_point, std::s
       bitmap_store[dest_index] = std::byte{0U};
     }
     for (; x < width; ++x) {
-      auto const src_index = (x * f.height) + (y / 8U);
+      auto const src_index = (x * this->height) + (y / 8U);
       assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
       auto const pixel = bitmaps[src_index] & (std::byte{1U} << (y % 8U));
       if (pixel != std::byte{0U}) {
@@ -120,9 +105,9 @@ mono_bitmap glyph_cache::render(font const& f, char32_t const code_point, std::s
       }
       trace("{}", pixel != std::byte{0U} ? 'X' : ' ');
     }
-    trace("|{0}\n", y == f.baseline ? "<-" : "");
+    trace("|{0}\n", y == this->baseline ? "<-" : "");
   }
-  return bitmap;
+  return glyph_image{.bitmap = bitmap, .offset = point{}};
 }
 
 }  // end namespace draw

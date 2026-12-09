@@ -632,7 +632,7 @@ TEST(GrayBitmap, DrawChar) {
   auto [store, bmp] = create_gray_bitmap_and_store(8U, 16U);
   draw::draw_char(bmp, gc, minimal, character, draw::point{.x = 0, .y = 0}, F, B);
   // The glyph cache's rendering of the character gives us the expected result.
-  auto const& glyph = gc.get(minimal, character);
+  auto const& glyph = gc.get(minimal, character).bitmap;
   ASSERT_EQ(glyph.height(), bmp.height());
   EXPECT_THAT(bmp.store(), ElementsAreArray(expected_from_mono(glyph, 0, bmp.width(), B, o)));
 }
