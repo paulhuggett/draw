@@ -114,7 +114,7 @@ namespace draw {
 std::expected<ft_library, ft_error> ft_library::create() noexcept {
   FT_Library library = nullptr;
   if (FT_Error const error = FT_Init_FreeType(&library); error != FT_Err_Ok) {
-    return std::unexpected{error};
+    return std::unexpected{error};  // LCOV_EXCL_LINE
   }
   return ft_library{library};
 }
@@ -148,7 +148,7 @@ std::expected<basic_ft_font<Color>, ft_error> basic_ft_font<Color>::create(ft_li
     return std::unexpected{FT_Err_Invalid_Pixel_Size};
   }
   if (data.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max())) {
-    return std::unexpected{FT_Err_Invalid_Argument};
+    return std::unexpected{FT_Err_Invalid_Argument};  // LCOV_EXCL_LINE
   }
   FT_Face face = nullptr;
   if (FT_Error const error =
@@ -159,10 +159,10 @@ std::expected<basic_ft_font<Color>, ft_error> basic_ft_font<Color>::create(ft_li
   // From here on, the font instance owns the face and will release it.
   basic_ft_font result{face, id};
   if (!FT_IS_SCALABLE(face)) {
-    return std::unexpected{FT_Err_Invalid_File_Format};
+    return std::unexpected{FT_Err_Invalid_File_Format};  // LCOV_EXCL_LINE
   }
   if (FT_Error const error = FT_Set_Pixel_Sizes(face, 0, pixel_height); error != FT_Err_Ok) {
-    return std::unexpected{error};
+    return std::unexpected{error};  // LCOV_EXCL_LINE
   }
 
   FT_Size_Metrics const& metrics = face->size->metrics;
@@ -249,7 +249,7 @@ coordinate basic_ft_font<Color>::space_before(std::optional<char32_t> const prev
   FT_Vector delta{};
   if (FT_Get_Kerning(face_, this->glyph_index(*prev_code_point), this->glyph_index(code_point), FT_KERNING_DEFAULT,
                      &delta) != FT_Err_Ok) {
-    return 0;
+    return 0;  // LCOV_EXCL_LINE
   }
   // FT_KERNING_DEFAULT produces a distance that is a whole number of pixels.
   return clamp_to<coordinate>(pixels_26_6(floor_26_6(delta.x)));
@@ -260,7 +260,7 @@ coordinate basic_ft_font<Color>::advance(char32_t const code_point) const noexce
   assert(face_ != nullptr && "The font has been moved from");
   FT_Fixed advance = 0;  // A 16.16 fixed-point value.
   if (FT_Get_Advance(face_, this->glyph_index(code_point), traits<Color>::load_flags, &advance) != FT_Err_Ok) {
-    return 0;
+    return 0;  // LCOV_EXCL_LINE
   }
   return clamp_to<coordinate>((advance + 0x8000) / 0x10000);
 }
@@ -276,7 +276,7 @@ basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
   FT_GlyphSlot const slot = face_->glyph;
   if (FT_Load_Glyph(face_, this->glyph_index(code_point), traits<Color>::load_flags) != FT_Err_Ok ||
       slot->format != FT_GLYPH_FORMAT_OUTLINE) {
-    return empty;
+    return empty;  // LCOV_EXCL_LINE
   }
   FT_Outline& outline = slot->outline;
   FT_BBox cbox{};
@@ -308,7 +308,7 @@ basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
   target.num_grays = traits<Color>::num_grays;
   target.pixel_mode = traits<Color>::pixel_mode;
   if (FT_Outline_Get_Bitmap(slot->library, &outline, &target) != FT_Err_Ok) {
-    return empty;
+    return empty;  // LCOV_EXCL_LINE
   }
   return basic_glyph_image<Color>{.bitmap = bitmap,
                                   .offset = point{.x = clamp_to<coordinate>(pixels_26_6(x_min)),

@@ -303,6 +303,39 @@ TEST_F(FtFont, MovedFontStillWorks) {
   EXPECT_EQ(rows(moved.render(U'A', store1).bitmap), rows(font().render(U'A', store2).bitmap));
 }
 
+TEST_F(FtFont, MoveAssignment) {
+  auto library = draw::ft_library::create();
+  ASSERT_TRUE(library.has_value());
+  auto source = draw::ft_font::create(*library, draw::dejavu_sans_ttf, 2, 16);
+  ASSERT_TRUE(source.has_value());
+  auto target = draw::ft_font::create(*library, draw::dejavu_sans_ttf, 3, 32);
+  ASSERT_TRUE(target.has_value());
+
+  // The target's existing face is released and replaced by the source's.
+  *target = std::move(source).value();
+  EXPECT_EQ(target->cache_id(), 2U);
+  EXPECT_EQ(target->ascender(), font().ascender());
+  EXPECT_EQ(target->line_height(), font().line_height());
+  EXPECT_EQ(target->glyph_store_size(), font().glyph_store_size());
+  std::vector<std::byte> store1(target->glyph_store_size());
+  std::vector<std::byte> store2(font().glyph_store_size());
+  EXPECT_EQ(rows(target->render(U'A', store1).bitmap), rows(font().render(U'A', store2).bitmap));
+}
+
+TEST(FtLibrary, MoveAssignment) {
+  auto source = draw::ft_library::create();
+  ASSERT_TRUE(source.has_value());
+  auto target = draw::ft_library::create();
+  ASSERT_TRUE(target.has_value());
+  auto const* const instance = source->get();
+
+  // The target's existing library is released and replaced by the source's.
+  *target = std::move(source).value();
+  EXPECT_EQ(target->get(), instance);
+  auto const font = draw::ft_font::create(*target, draw::dejavu_sans_ttf, 1, 16);
+  EXPECT_TRUE(font.has_value());
+}
+
 class FtGrayFont : public testing::Test {
 protected:
   static constexpr auto font_id = std::uint8_t{0x41};

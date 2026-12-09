@@ -30,6 +30,9 @@
 //===----------------------------------------------------------------------===//
 #include <gtest/gtest.h>
 
+#include <array>
+#include <string_view>
+
 #include "draw/all_fonts.hpp"
 #include "draw/font.hpp"
 #include "draw/text.hpp"
@@ -38,4 +41,12 @@ using namespace std::string_view_literals;
 
 TEST(Text, ScanString) {
   EXPECT_EQ(draw::string_width(draw::sans32, u8"ab"sv), draw::coordinate{26});
+}
+
+TEST(Text, IncompleteCodePointAtEndIsReplaced) {
+  // The string ends part-way through a two-byte UTF-8 sequence. The incomplete sequence is treated as U+FFFD
+  // REPLACEMENT CHARACTER.
+  static constexpr std::array truncated{char8_t{u8'a'}, char8_t{0xC3}};
+  EXPECT_EQ(draw::string_width(draw::sans16, std::u8string_view{truncated.data(), truncated.size()}),
+            draw::string_width(draw::sans16, u8"a\uFFFD"sv));
 }

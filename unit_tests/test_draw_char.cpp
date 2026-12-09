@@ -39,7 +39,11 @@
 #include "draw/types.hpp"
 
 // Standard library
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -176,6 +180,16 @@ TEST(DrawChar, Sans32A_Sans16A) {
                                           ));
   EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 31, .right = 31}));
 }
+TEST(DrawChar, OutsideTheBitmapDrawsNothing) {
+  auto [store, bitmap] = create_bitmap_and_store(16U, 16U);
+  std::vector<std::byte> glyph_cache_store(draw::glyph_cache::get_size(draw::sans16));
+  draw::glyph_cache gc{draw::sans16, glyph_cache_store};
+  draw::draw_char(bitmap, gc, draw::sans16, U'A', draw::point{.x = 17, .y = 0}, draw::transfer_mode::mode_or);
+  draw::draw_char(bitmap, gc, draw::sans16, U'A', draw::point{.x = 0, .y = 17}, draw::transfer_mode::mode_or);
+  EXPECT_TRUE(std::ranges::all_of(bitmap.store(), [](std::byte const b) { return b == std::byte{0}; }));
+  EXPECT_EQ(bitmap.dirty(), std::nullopt);
+}
+
 TEST(DrawChar, RGBATarget) {
   auto [store, bitmap] = create_bitmap32_and_store(16U, 16U);
   std::vector glyph_cache_store{draw::glyph_cache::get_size(draw::all_fonts), std::byte{0U}};
