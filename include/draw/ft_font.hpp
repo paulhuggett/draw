@@ -78,7 +78,8 @@ private:
 ///
 /// \tparam Color  The pixel type of rendered glyphs. With bool, glyphs are rendered with one bit per pixel and
 ///   hinted for monochrome output. With std::uint8_t, they are anti-aliased: each pixel holds the glyph's coverage
-///   of that pixel (0x00 to 0xFF) and hinting is applied only vertically so that glyph shapes are preserved.
+///   of that pixel (0x00 to 0xFF). Both are hinted by the font's own TrueType instructions; FreeType's auto-hinter is
+///   not used.
 template <typename Color>
 class basic_ft_font {
 public:

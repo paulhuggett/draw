@@ -96,7 +96,24 @@ if (DRAW_FREETYPE)
     GIT_SHALLOW Yes
     SYSTEM
   )
+  if (NOT DRAW_HOSTED)
+    # Some embedded platforms, such as the Pico SDK's, set UNIX. FreeType's build would then use its POSIX file system
+    # code (which needs mmap()) rather than the portable implementation.
+    set(draw_saved_unix "${UNIX}")
+    set(UNIX No)
+  endif()
   FetchContent_MakeAvailable(freetype)
+  if (NOT DRAW_HOSTED)
+    set(UNIX "${draw_saved_unix}")
+  endif()
+  # Build FreeType with only the modules and features that draw uses. The definitions are public so that every source
+  # which includes the FreeType headers sees the same configuration.
+  target_include_directories(freetype PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/freetype>")
+  target_compile_definitions(freetype
+    PUBLIC
+      "FT_CONFIG_MODULES_H=\"draw_ftmodule.h\""
+      "FT_CONFIG_OPTIONS_H=\"draw_ftoption.h\""
+  )
 endif()
 
 set(DRAW_PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")

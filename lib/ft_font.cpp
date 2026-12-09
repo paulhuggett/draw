@@ -97,8 +97,10 @@ struct traits<bool> {
 template <>
 struct traits<std::uint8_t> {
   using bitmap_type = draw::gray_bitmap;
-  /// Hints only vertically, which keeps glyph shapes closer to their design: the usual choice for anti-aliased text.
-  static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP;
+  /// Hints with the font's own instructions. FreeType's TrueType interpreter (version 40) applies them mostly in the
+  /// vertical direction, which keeps glyph shapes close to their design. The auto-hinter is not built (see
+  /// draw_ftmodule.h), so FT_LOAD_NO_AUTOHINT just makes the choice explicit.
+  static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_NORMAL | FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_BITMAP;
   static constexpr unsigned char pixel_mode = FT_PIXEL_MODE_GRAY;
   static constexpr unsigned short num_grays = 256;
   [[nodiscard]] static std::span<std::uint8_t> pixels(std::span<std::byte> const store) noexcept {

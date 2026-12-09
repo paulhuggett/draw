@@ -91,7 +91,7 @@ if (DRAW_FREETYPE)
   # TrueType fonts are embedded in the program as arrays of bytes which FreeType reads directly.
   add_custom_command(
     COMMAND
-      "${Python3_EXECUTABLE}" embed_font.py --name dejavu_sans_ttf -o "${CMAKE_CURRENT_BINARY_DIR}" dejavu/DejaVuSans.ttf
+      "${Python3_EXECUTABLE}" embed_font.py --name dejavu_sans_ttf -o "${CMAKE_CURRENT_BINARY_DIR}" dejavu/DejaVuSans-Latin1.ttf
     OUTPUT
       "${CMAKE_CURRENT_BINARY_DIR}/draw/dejavu_sans_ttf.hpp"
       "${CMAKE_CURRENT_BINARY_DIR}/dejavu_sans_ttf.cpp"
@@ -99,7 +99,7 @@ if (DRAW_FREETYPE)
     COMMENT "Embedding DejaVu Sans"
     DEPENDS
       embed_font.py
-      dejavu/DejaVuSans.ttf
+      dejavu/DejaVuSans-Latin1.ttf
   )
   add_library(draw-ft-fonts STATIC)
   target_sources(draw-ft-fonts PRIVATE

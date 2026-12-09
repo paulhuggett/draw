@@ -369,15 +369,15 @@ TEST_F(FtGrayFont, RenderA) {
   auto const glyph = font().render(U'A', store);
   EXPECT_THAT(rows(glyph.bitmap), ElementsAre("....9F8....",  // [0]
                                               "...0FFE0...",  // [1]
-                                              "...5FBF4...",  // [2]
-                                              "...BE1FA...",  // [3]
-                                              "..1F9.AF1..",  // [4]
-                                              "..7F3.4F6..",  // [5]
+                                              "...5F7F4...",  // [2]
+                                              "...BD0EA...",  // [3]
+                                              "..1F8.9F1..",  // [4]
+                                              "..7F2.3F6..",  // [5]
                                               "..DD..0EC..",  // [6]
-                                              ".3F81119F2.",  // [7]
+                                              ".3F7...8F2.",  // [7]
                                               ".9FFFFFFF8.",  // [8]
-                                              "0EC44444CE0",  // [9]
-                                              "5F5.....6F4",  // [10]
+                                              "0EA.....BE0",  // [9]
+                                              "5F5.....5F4",  // [10]
                                               "BF0.....0FA"   // [11]
                                               ));
   // The bottom of the 'A' sits on the baseline.
