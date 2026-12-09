@@ -17,7 +17,6 @@ extern pattern const gray;
 extern pattern const light_gray;
 
 struct font;
-class glyph_cache;
 
 enum class transfer_mode : std::uint8_t { mode_copy, mode_or };
 
@@ -60,8 +59,6 @@ void generic_paint_rect(basic_bitmap<Color>& bm, rect const& r, Pen const& pen) 
 
 template <typename Color>
 class basic_bitmap {
-  friend class glyph_cache;
-
 public:
   [[nodiscard]] static constexpr std::uint16_t required_stride(std::uint16_t const width) noexcept;
   /// Returns the store size required for a bitmap with the supplied dimensions.

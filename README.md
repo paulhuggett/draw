@@ -56,17 +56,22 @@ ctest --test-dir build
 
 As well as its own bitmap fonts, the library can draw text in a TrueType font using [FreeType](https://freetype.org). The font file is built into the program, so nothing is read from disk at run time. [DejaVu Sans](lib/font/dejavu/) is included as `draw::dejavu_sans_ttf`. FreeType is enabled by the `DRAW_FREETYPE` CMake option, which is on by default for desktop builds and off for the Pico.
 
-Glyphs are rendered at one bit per pixel the first time they are drawn and kept in the glyph cache, just like glyphs from the bitmap fonts:
+Glyphs are rendered the first time they are drawn and kept in a glyph cache, just like glyphs from the bitmap fonts. There are two kinds of FreeType font:
+
+- `draw::ft_font` renders glyphs with one bit per pixel, hinted for monochrome output. Its glyphs are held in a `draw::glyph_cache`, which can also hold glyphs from the bitmap fonts.
+- `draw::ft_gray_font` renders anti-aliased glyphs with eight bits of coverage per pixel. Its glyphs are held in a `draw::gray_glyph_cache` and can be drawn into RGBA and grayscale bitmaps.
 
 ```cpp
 auto library = draw::ft_library::create();
-auto font = draw::ft_font::create(*library, draw::dejavu_sans_ttf, /*id=*/0x10, /*pixel_height=*/16);
-std::vector<std::byte> cache_store(draw::glyph_cache::get_size(*font));
-draw::glyph_cache gc{*font, cache_store};
-draw::draw_string(bitmap, gc, *font, u8"Hello", draw::point{.x = 0, .y = 0}, draw::transfer_mode::mode_or);
+auto font = draw::ft_gray_font::create(*library, draw::dejavu_sans_ttf, /*id=*/0x10, /*pixel_height=*/16);
+std::vector<std::byte> cache_store(draw::gray_glyph_cache::get_size(*font));
+draw::gray_glyph_cache gc{*font, cache_store};
+// Red text over the existing contents of an RGBA bitmap: the transparent background leaves uncovered pixels alone.
+draw::draw_string(bitmap, gc, *font, u8"Hello", draw::point{.x = 0, .y = 0}, draw::rgba{0xFF, 0x00, 0x00},
+                  draw::rgba{0x00, 0x00, 0x00, 0x00});
 ```
 
-Each font sharing a glyph cache needs its own ID. A cache can hold glyphs from both kinds of font if its slots are large enough for both: pass `std::max(draw::sans16.glyph_store_size(), font->glyph_store_size())` to `glyph_cache::get_size()` and to the `glyph_cache` constructor.
+Each font sharing a glyph cache needs its own ID. A `glyph_cache` can hold glyphs from both `ft_font` and the bitmap fonts if its slots are large enough for both: pass `std::max(draw::sans16.glyph_store_size(), font->glyph_store_size())` to `glyph_cache::get_size()` and to the `glyph_cache` constructor. Anti-aliased glyphs take eight times as much memory as one-bit glyphs, so a `gray_glyph_cache` needs a larger store.
 
 ## Raspberry Pi Pico 2 demo
 

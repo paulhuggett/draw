@@ -75,6 +75,22 @@ std::vector<std::string> rows(draw::mono_bitmap const& bm) {
   return result;
 }
 
+/// Converts a grayscale bitmap to a vector of strings, one per row. Each pixel is shown as '.' if it is 0 or otherwise
+/// as a hexadecimal digit giving its value divided by 16.
+std::vector<std::string> rows(draw::gray_bitmap const& bm) {
+  std::vector<std::string> result;
+  auto const store = bm.store();
+  for (auto y = 0U; y < bm.height(); ++y) {
+    std::string row;
+    for (auto x = 0U; x < bm.width(); ++x) {
+      auto const v = store[(std::size_t{y} * bm.stride()) + x];
+      row += v == 0U ? '.' : "0123456789ABCDEF"[v >> 4U];
+    }
+    result.push_back(std::move(row));
+  }
+  return result;
+}
+
 class FtFont : public testing::Test {
 protected:
   static constexpr auto font_id = std::uint8_t{0x40};
@@ -285,6 +301,174 @@ TEST_F(FtFont, MovedFontStillWorks) {
   std::vector<std::byte> store1(moved.glyph_store_size());
   std::vector<std::byte> store2(font().glyph_store_size());
   EXPECT_EQ(rows(moved.render(U'A', store1).bitmap), rows(font().render(U'A', store2).bitmap));
+}
+
+class FtGrayFont : public testing::Test {
+protected:
+  static constexpr auto font_id = std::uint8_t{0x41};
+  static constexpr auto pixel_height = std::uint16_t{16};
+
+  FtGrayFont() : library_{create_library()}, font_{create_font(library_)} {}
+
+  [[nodiscard]] draw::ft_gray_font const& font() const noexcept { return font_; }
+
+private:
+  static draw::ft_library create_library() {
+    auto library = draw::ft_library::create();
+    EXPECT_TRUE(library.has_value());
+    return std::move(library).value();
+  }
+  static draw::ft_gray_font create_font(draw::ft_library const& library) {
+    auto font = draw::ft_gray_font::create(library, draw::dejavu_sans_ttf, font_id, pixel_height);
+    EXPECT_TRUE(font.has_value());
+    return std::move(font).value();
+  }
+
+  draw::ft_library library_;
+  draw::ft_gray_font font_;
+};
+
+TEST_F(FtGrayFont, Metrics) {
+  EXPECT_EQ(font().cache_id(), font_id);
+  EXPECT_EQ(font().ascender(), 15);
+  EXPECT_EQ(font().line_height(), 19);
+  EXPECT_GE(font().glyph_store_size(), draw::gray_bitmap::required_store_size(pixel_height, pixel_height));
+}
+
+TEST_F(FtGrayFont, RenderA) {
+  std::vector<std::byte> store(font().glyph_store_size());
+  auto const glyph = font().render(U'A', store);
+  EXPECT_THAT(rows(glyph.bitmap), ElementsAre("....9F8....",  // [0]
+                                              "...0FFE0...",  // [1]
+                                              "...5FBF4...",  // [2]
+                                              "...BE1FA...",  // [3]
+                                              "..1F9.AF1..",  // [4]
+                                              "..7F3.4F6..",  // [5]
+                                              "..DD..0EC..",  // [6]
+                                              ".3F81119F2.",  // [7]
+                                              ".9FFFFFFF8.",  // [8]
+                                              "0EC44444CE0",  // [9]
+                                              "5F5.....6F4",  // [10]
+                                              "BF0.....0FA"   // [11]
+                                              ));
+  // The bottom of the 'A' sits on the baseline.
+  EXPECT_EQ(glyph.offset, (draw::point{.x = 0, .y = static_cast<draw::coordinate>(font().ascender() - 12)}));
+  EXPECT_EQ(font().advance(U'A'), 11);
+}
+
+TEST_F(FtGrayFont, IsAntiAliased) {
+  std::vector<std::byte> store(font().glyph_store_size());
+  auto const pixels = font().render(U'A', store).bitmap.store();
+  EXPECT_TRUE(std::ranges::any_of(pixels, [](std::uint8_t const v) { return v == 0xFFU; }));
+  EXPECT_TRUE(std::ranges::any_of(pixels, [](std::uint8_t const v) { return v > 0x00U && v < 0xFFU; }));
+}
+
+TEST_F(FtGrayFont, SpaceHasNoPixels) {
+  std::vector<std::byte> store(font().glyph_store_size());
+  auto const glyph = font().render(U' ', store);
+  EXPECT_EQ(glyph.bitmap.width(), 0U);
+  EXPECT_EQ(glyph.bitmap.height(), 0U);
+  EXPECT_GT(font().advance(U' '), 0);
+}
+
+TEST_F(FtGrayFont, Kerning) {
+  EXPECT_EQ(font().space_before(std::nullopt, U'V'), 0);
+  EXPECT_LT(font().space_before(U'A', U'V'), 0);
+  EXPECT_EQ(draw::string_width(font(), u8"AV"),
+            font().advance(U'A') + font().space_before(U'A', U'V') + font().advance(U'V'));
+}
+
+TEST_F(FtGrayFont, RenderIntoDirtyStore) {
+  std::vector<std::byte> clean(font().glyph_store_size(), std::byte{0x00});
+  std::vector<std::byte> dirty(font().glyph_store_size(), std::byte{0xFF});
+  for (auto const c : std::u32string_view{U"A.gj@"}) {
+    EXPECT_EQ(rows(font().render(c, dirty).bitmap), rows(font().render(c, clean).bitmap))
+        << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
+  }
+}
+
+TEST_F(FtGrayFont, ReusedCacheSlotIsClean) {
+  std::vector<std::byte> shared_store(draw::gray_glyph_cache::get_size(font()));
+  draw::gray_glyph_cache shared{font(), shared_store};
+  // Enough different glyphs to force the cache to evict and reuse its slots.
+  constexpr std::u32string_view text = U"ST7789 240x240 on Pico 2 fps: 61 update: 160 us WMm@#%&";
+  for (auto pass = 0U; pass < 2U; ++pass) {
+    for (auto const c : text) {
+      std::vector<std::byte> fresh_store(font().glyph_store_size());
+      EXPECT_EQ(rows(shared.get(font(), c).bitmap), rows(font().render(c, fresh_store).bitmap))
+          << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
+    }
+  }
+}
+
+TEST_F(FtGrayFont, DrawCharToRGBA) {
+  constexpr auto blue = draw::rgba{0x00, 0x00, 0xFF};
+  constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
+  constexpr auto transparent = draw::rgba{0x00, 0x00, 0x00, 0x00};
+  constexpr auto width = std::uint16_t{20};
+  constexpr auto height = std::uint16_t{20};
+  auto [store, bitmap] = create_bitmap32_and_store(width, height);
+  bitmap.paint_rect(bitmap.bounds(), draw::rgba_pen{.foreground = blue});
+  bitmap.clean();
+
+  std::vector<std::byte> cache_store(draw::gray_glyph_cache::get_size(font()));
+  draw::gray_glyph_cache gc{font(), cache_store};
+  constexpr auto pos = draw::point{.x = 2, .y = 1};
+  draw::draw_char(bitmap, gc, font(), U'A', pos, red, transparent);
+
+  // With a transparent background, the glyph's coverage decides how much of the red replaces the blue.
+  auto const& glyph = gc.get(font(), U'A');
+  auto const left = pos.x + glyph.offset.x;
+  auto const top = pos.y + glyph.offset.y;
+  auto partial = 0U;
+  for (auto y = 0; y < height; ++y) {
+    for (auto x = 0; x < width; ++x) {
+      auto const gx = x - left;
+      auto const gy = y - top;
+      auto const coverage =
+          (gx >= 0 && gx < glyph.bitmap.width() && gy >= 0 && gy < glyph.bitmap.height())
+              ? glyph.bitmap
+                    .store()[(static_cast<std::size_t>(gy) * glyph.bitmap.stride()) + static_cast<std::size_t>(gx)]
+              : std::uint8_t{0};
+      auto const& pixel = bitmap.store()[(static_cast<std::size_t>(y) * bitmap.stride()) + static_cast<std::size_t>(x)];
+      if (coverage == 0x00U) {
+        EXPECT_EQ(pixel, draw::rgba_premult{blue}) << "x=" << x << " y=" << y;
+      } else if (coverage == 0xFFU) {
+        EXPECT_EQ(pixel, draw::rgba_premult{red}) << "x=" << x << " y=" << y;
+      } else {
+        // A mix of the two: some red, some blue, and still opaque.
+        EXPECT_GT(pixel.r, 0x00U) << "x=" << x << " y=" << y;
+        EXPECT_GT(pixel.b, 0x00U) << "x=" << x << " y=" << y;
+        EXPECT_EQ(pixel.a, 0xFFU) << "x=" << x << " y=" << y;
+        ++partial;
+      }
+    }
+  }
+  EXPECT_GT(partial, 0U);
+  EXPECT_EQ(bitmap.dirty(), (draw::rect{.top = static_cast<draw::coordinate>(top),
+                                        .left = static_cast<draw::coordinate>(left),
+                                        .bottom = static_cast<draw::coordinate>(top + glyph.bitmap.height() - 1),
+                                        .right = static_cast<draw::coordinate>(left + glyph.bitmap.width() - 1)}));
+}
+
+TEST_F(FtGrayFont, DrawStringToGray) {
+  constexpr auto background = std::uint8_t{0x40};
+  auto [store, bitmap] = create_gray_bitmap_and_store(48U, 20U);
+  std::ranges::fill(store, background);
+
+  std::vector<std::byte> cache_store(draw::gray_glyph_cache::get_size(font()));
+  draw::gray_glyph_cache gc{font(), cache_store};
+  constexpr auto text = std::u8string_view{u8"AV ja"};
+  auto const end = draw::draw_string(bitmap, gc, font(), text, draw::point{.x = 1, .y = 0}, std::uint8_t{0xFF});
+  EXPECT_EQ(end, (draw::point{.x = static_cast<draw::coordinate>(1 + draw::string_width(font(), text)), .y = 0}));
+
+  // White text blended over a dark background: every pixel is at least as bright as the background, some are
+  // white, some are in between and some are untouched.
+  auto const pixels = bitmap.store();
+  EXPECT_TRUE(std::ranges::all_of(pixels, [](std::uint8_t const v) { return v >= background; }));
+  EXPECT_TRUE(std::ranges::any_of(pixels, [](std::uint8_t const v) { return v == 0xFFU; }));
+  EXPECT_TRUE(std::ranges::any_of(pixels, [](std::uint8_t const v) { return v > background && v < 0xFFU; }));
+  EXPECT_TRUE(std::ranges::any_of(pixels, [](std::uint8_t const v) { return v == background; }));
 }
 
 }  // end anonymous namespace

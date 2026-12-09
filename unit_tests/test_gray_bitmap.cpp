@@ -536,6 +536,48 @@ TEST(GrayBitmap, CopyGrayOr) {
   EXPECT_THAT(bmp.store(), ElementsAre(0xFF, 0x33));
 }
 
+TEST(GrayBitmap, CopyCoverage) {
+  auto [src_store, src] = create_gray_bitmap_and_store(4U, 1U);
+  set_contents<std::uint8_t>(src_store, {0x00, 0x40, 0x80, 0xFF});
+  auto [store, bmp] = create_gray_bitmap_and_store(4U, 2U);
+  // White on black: the result is the coverage.
+  bmp.copy(src, {.x = 0, .y = 0}, std::uint8_t{0xFF}, std::uint8_t{0x00});
+  // Dark gray on light gray: a proportional mix of the two.
+  bmp.copy(src, {.x = 0, .y = 1}, std::uint8_t{0x20}, std::uint8_t{0xE0});
+  EXPECT_THAT(bmp.store(), ElementsAre(0x00, 0x40, 0x80, 0xFF,  // [0]
+                                       0xE0, 0xB0, 0x80, 0x20   // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), bmp.bounds());
+}
+
+TEST(GrayBitmap, CopyCoverageTransparent) {
+  auto [src_store, src] = create_gray_bitmap_and_store(4U, 1U);
+  set_contents<std::uint8_t>(src_store, {0x00, 0x40, 0x80, 0xFF});
+  auto [store, bmp] = create_gray_bitmap_and_store(4U, 1U);
+  set_contents<std::uint8_t>(store, {B, B, B, B});
+  // With no background, the foreground is blended over the existing pixels. Uncovered pixels are unchanged.
+  bmp.copy(src, {.x = 0, .y = 0}, std::uint8_t{0xFF});
+  EXPECT_THAT(bmp.store(), ElementsAre(B, 0x70, 0xA0, 0xFF));
+}
+
+TEST(GrayBitmap, CopyCoverageClipped) {
+  auto [src_store, src] = create_gray_bitmap_and_store(3U, 3U);
+  set_contents<std::uint8_t>(src_store, {0x00, 0x40, 0x80,  // [0]
+                                         0xFF, 0x00, 0x40,  // [1]
+                                         0x80, 0xFF, 0x00});
+  auto [store, bmp] = create_gray_bitmap_and_store(2U, 2U);
+  bmp.copy(src, {.x = -1, .y = -1}, std::uint8_t{0xFF}, std::uint8_t{0x00});
+  EXPECT_THAT(bmp.store(), ElementsAre(0x00, 0x40,  // [0]
+                                       0xFF, 0x00   // [1]
+                                       ));
+  EXPECT_EQ(bmp.dirty(), bmp.bounds());
+
+  bmp.clean();
+  bmp.copy(src, {.x = 2, .y = 0}, std::uint8_t{0xFF});
+  bmp.copy(src, {.x = 0, .y = -3}, std::uint8_t{0xFF});
+  EXPECT_EQ(bmp.dirty(), std::nullopt);
+}
+
 /// Creates a monochrome bitmap 20 pixels wide with a variety of bytes: all set, all clear, and mixed.
 std::tuple<std::vector<std::byte>, draw::mono_bitmap> make_mono_source() {
   auto [store, bmp] = create_bitmap_and_store(20U, 2U);

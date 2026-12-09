@@ -48,6 +48,7 @@
 
 // Local includes
 #include "draw/font.hpp"
+#include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 
 static_assert(std::is_same_v<FT_Error, draw::ft_error>);
@@ -55,10 +56,6 @@ static_assert(std::is_same_v<FT_Library, FT_LibraryRec_*>);
 static_assert(std::is_same_v<FT_Face, FT_FaceRec_*>);
 
 namespace {
-
-/// The flags used to load glyphs. They are always the same so that the advance widths used for text layout agree with
-/// the rendered glyphs. Embedded bitmaps are ignored because the glyph's outline is rendered directly.
-constexpr FT_Int32 load_flags = FT_LOAD_TARGET_MONO | FT_LOAD_NO_BITMAP;
 
 /// Rounds a 26.6 fixed-point value down to a whole number of pixels.
 [[nodiscard]] constexpr FT_Pos floor_26_6(FT_Pos const v) noexcept {
@@ -79,6 +76,36 @@ template <typename To, typename From>
   return static_cast<To>(std::clamp(v, static_cast<From>(std::numeric_limits<To>::min()),
                                     static_cast<From>(std::numeric_limits<To>::max())));
 }
+
+/// The properties of glyph rendering that depend on the pixel type.
+///
+/// The load flags are used both to render glyphs and to obtain their advance widths so that text layout agrees with
+/// the rendered glyphs. Embedded bitmaps are ignored because glyph outlines are always rendered.
+template <typename Color>
+struct traits;
+template <>
+struct traits<bool> {
+  using bitmap_type = draw::mono_bitmap;
+  /// Hints for monochrome output.
+  static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_MONO | FT_LOAD_NO_BITMAP;
+  static constexpr unsigned char pixel_mode = FT_PIXEL_MODE_MONO;
+  static constexpr unsigned short num_grays = 2;
+  [[nodiscard]] static constexpr std::span<std::byte> pixels(std::span<std::byte> const store) noexcept {
+    return store;
+  }
+};
+template <>
+struct traits<std::uint8_t> {
+  using bitmap_type = draw::gray_bitmap;
+  /// Hints only vertically, which keeps glyph shapes closer to their design: the usual choice for anti-aliased text.
+  static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP;
+  static constexpr unsigned char pixel_mode = FT_PIXEL_MODE_GRAY;
+  static constexpr unsigned short num_grays = 256;
+  [[nodiscard]] static std::span<std::uint8_t> pixels(std::span<std::byte> const store) noexcept {
+    // std::byte and std::uint8_t (unsigned char) may alias one another.
+    return {reinterpret_cast<std::uint8_t*>(store.data()), store.size()};
+  }
+};
 
 }  // end anonymous namespace
 
@@ -111,8 +138,11 @@ ft_library& ft_library::operator=(ft_library&& other) noexcept {
   return *this;
 }
 
-std::expected<ft_font, ft_error> ft_font::create(ft_library const& library, std::span<std::uint8_t const> const data,
-                                                 std::uint8_t const id, std::uint16_t const pixel_height) noexcept {
+template <typename Color>
+std::expected<basic_ft_font<Color>, ft_error> basic_ft_font<Color>::create(ft_library const& library,
+                                                                           std::span<std::uint8_t const> const data,
+                                                                           std::uint8_t const id,
+                                                                           std::uint16_t const pixel_height) noexcept {
   assert(library.get() != nullptr && "The FreeType library has been moved from");
   if (pixel_height == 0U) {
     return std::unexpected{FT_Err_Invalid_Pixel_Size};
@@ -126,8 +156,8 @@ std::expected<ft_font, ft_error> ft_font::create(ft_library const& library, std:
       error != FT_Err_Ok) {
     return std::unexpected{error};
   }
-  // From here on, the ft_font instance owns the face and will release it.
-  ft_font result{face, id};
+  // From here on, the font instance owns the face and will release it.
+  basic_ft_font result{face, id};
   if (!FT_IS_SCALABLE(face)) {
     return std::unexpected{FT_Err_Invalid_File_Format};
   }
@@ -157,10 +187,12 @@ std::expected<ft_font, ft_error> ft_font::create(ft_library const& library, std:
   return result;
 }
 
-ft_font::ft_font(FT_FaceRec_* const face, std::uint8_t const id) noexcept : face_{face}, id_{id} {
+template <typename Color>
+basic_ft_font<Color>::basic_ft_font(FT_FaceRec_* const face, std::uint8_t const id) noexcept : face_{face}, id_{id} {
 }
 
-ft_font::ft_font(ft_font&& other) noexcept
+template <typename Color>
+basic_ft_font<Color>::basic_ft_font(basic_ft_font&& other) noexcept
     : face_{std::exchange(other.face_, nullptr)},
       id_{other.id_},
       max_width_{other.max_width_},
@@ -169,13 +201,15 @@ ft_font::ft_font(ft_font&& other) noexcept
       line_height_{other.line_height_} {
 }
 
-ft_font::~ft_font() noexcept {
+template <typename Color>
+basic_ft_font<Color>::~basic_ft_font() noexcept {
   if (face_ != nullptr) {
     FT_Done_Face(face_);
   }
 }
 
-ft_font& ft_font::operator=(ft_font&& other) noexcept {
+template <typename Color>
+auto basic_ft_font<Color>::operator=(basic_ft_font&& other) noexcept -> basic_ft_font& {
   if (this != &other) {
     if (face_ != nullptr) {
       FT_Done_Face(face_);
@@ -190,11 +224,13 @@ ft_font& ft_font::operator=(ft_font&& other) noexcept {
   return *this;
 }
 
-std::size_t ft_font::glyph_store_size() const noexcept {
-  return mono_bitmap::required_store_size(max_width_, max_height_);
+template <typename Color>
+std::size_t basic_ft_font<Color>::glyph_store_size() const noexcept {
+  return traits<Color>::bitmap_type::required_store_size(max_width_, max_height_);
 }
 
-unsigned ft_font::glyph_index(char32_t const code_point) const noexcept {
+template <typename Color>
+unsigned basic_ft_font<Color>::glyph_index(char32_t const code_point) const noexcept {
   assert(face_ != nullptr && "The font has been moved from");
   if (FT_UInt const index = FT_Get_Char_Index(face_, code_point); index != 0U) {
     return index;
@@ -203,8 +239,9 @@ unsigned ft_font::glyph_index(char32_t const code_point) const noexcept {
   return FT_Get_Char_Index(face_, white_square);
 }
 
-coordinate ft_font::space_before(std::optional<char32_t> const prev_code_point,
-                                 char32_t const code_point) const noexcept {
+template <typename Color>
+coordinate basic_ft_font<Color>::space_before(std::optional<char32_t> const prev_code_point,
+                                              char32_t const code_point) const noexcept {
   assert(face_ != nullptr && "The font has been moved from");
   if (!prev_code_point.has_value() || !FT_HAS_KERNING(face_)) {
     return 0;
@@ -218,21 +255,26 @@ coordinate ft_font::space_before(std::optional<char32_t> const prev_code_point,
   return clamp_to<coordinate>(pixels_26_6(floor_26_6(delta.x)));
 }
 
-coordinate ft_font::advance(char32_t const code_point) const noexcept {
+template <typename Color>
+coordinate basic_ft_font<Color>::advance(char32_t const code_point) const noexcept {
   assert(face_ != nullptr && "The font has been moved from");
   FT_Fixed advance = 0;  // A 16.16 fixed-point value.
-  if (FT_Get_Advance(face_, this->glyph_index(code_point), load_flags, &advance) != FT_Err_Ok) {
+  if (FT_Get_Advance(face_, this->glyph_index(code_point), traits<Color>::load_flags, &advance) != FT_Err_Ok) {
     return 0;
   }
   return clamp_to<coordinate>((advance + 0x8000) / 0x10000);
 }
 
-glyph_image ft_font::render(char32_t const code_point, std::span<std::byte> const store) const noexcept {
+template <typename Color>
+basic_glyph_image<Color> basic_ft_font<Color>::render(char32_t const code_point,
+                                                      std::span<std::byte> const store) const noexcept {
+  using bitmap_type = typename traits<Color>::bitmap_type;
   assert(face_ != nullptr && "The font has been moved from");
   assert(store.size() >= this->glyph_store_size() && "The glyph store is too small");
-  auto const empty = glyph_image{.bitmap = mono_bitmap{store, 0U, 0U}, .offset = point{}};
+  auto const pixels = traits<Color>::pixels(store);
+  auto const empty = basic_glyph_image<Color>{.bitmap = bitmap_type{pixels, 0U, 0U}, .offset = point{}};
   FT_GlyphSlot const slot = face_->glyph;
-  if (FT_Load_Glyph(face_, this->glyph_index(code_point), load_flags) != FT_Err_Ok ||
+  if (FT_Load_Glyph(face_, this->glyph_index(code_point), traits<Color>::load_flags) != FT_Err_Ok ||
       slot->format != FT_GLYPH_FORMAT_OUTLINE) {
     return empty;
   }
@@ -249,10 +291,10 @@ glyph_image ft_font::render(char32_t const code_point, std::span<std::byte> cons
     return empty;
   }
 
-  mono_bitmap const bitmap{store, width, height};
-  auto const bytes = store.first(mono_bitmap::required_store_size(width, height));
-  // FreeType only sets the bits covered by the glyph so the bitmap must start out clear.
-  std::ranges::fill(bytes, std::byte{0});
+  bitmap_type const bitmap{pixels, width, height};
+  auto const used = pixels.first(bitmap_type::required_store_size(width, height));
+  // FreeType only writes the pixels covered by the glyph so the bitmap must start out clear.
+  std::ranges::fill(used, typename decltype(used)::value_type{0});
 
   // Rendering covers outline coordinates from (0,0) to (width,height) with y increasing upwards. Move the outline so
   // that its top-left corner is at the top-left of the bitmap. Anything beyond the bitmap's right or bottom edges is
@@ -262,15 +304,18 @@ glyph_image ft_font::render(char32_t const code_point, std::span<std::byte> cons
   target.rows = height;
   target.width = width;
   target.pitch = static_cast<int>(bitmap.stride());  // Positive: the first row is the top of the glyph.
-  target.buffer = reinterpret_cast<unsigned char*>(bytes.data());
-  target.num_grays = 2;
-  target.pixel_mode = FT_PIXEL_MODE_MONO;
+  target.buffer = reinterpret_cast<unsigned char*>(used.data());
+  target.num_grays = traits<Color>::num_grays;
+  target.pixel_mode = traits<Color>::pixel_mode;
   if (FT_Outline_Get_Bitmap(slot->library, &outline, &target) != FT_Err_Ok) {
     return empty;
   }
-  return glyph_image{.bitmap = bitmap,
-                     .offset = point{.x = clamp_to<coordinate>(pixels_26_6(x_min)),
-                                     .y = clamp_to<coordinate>(ascender_ - pixels_26_6(y_max))}};
+  return basic_glyph_image<Color>{.bitmap = bitmap,
+                                  .offset = point{.x = clamp_to<coordinate>(pixels_26_6(x_min)),
+                                                  .y = clamp_to<coordinate>(ascender_ - pixels_26_6(y_max))}};
 }
+
+template class basic_ft_font<bool>;
+template class basic_ft_font<std::uint8_t>;
 
 }  // end namespace draw

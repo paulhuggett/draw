@@ -73,10 +73,17 @@ private:
 
 /// A scalable font, such as a TrueType font, at a particular pixel size whose glyphs are rendered by FreeType.
 ///
-/// Glyphs are rendered as one bit per pixel. A code point for which the font has no glyph is drawn using the glyph
-/// for U+25A1 WHITE SQUARE if it has one, otherwise the font's "missing glyph" glyph.
-class ft_font {
+/// A code point for which the font has no glyph is drawn using the glyph for U+25A1 WHITE SQUARE if it has one,
+/// otherwise the font's "missing glyph" glyph.
+///
+/// \tparam Color  The pixel type of rendered glyphs. With bool, glyphs are rendered with one bit per pixel and
+///   hinted for monochrome output. With std::uint8_t, they are anti-aliased: each pixel holds the glyph's coverage
+///   of that pixel (0x00 to 0xFF) and hinting is applied only vertically so that glyph shapes are preserved.
+template <typename Color>
+class basic_ft_font {
 public:
+  using pixel_type = Color;
+
   /// Opens a font held in memory.
   ///
   /// \param library  The FreeType library instance. It must outlive the font.
@@ -84,16 +91,17 @@ public:
   /// \param id  The font's cache ID. It must differ from the cache IDs of any other fonts sharing a glyph cache.
   /// \param pixel_height  The nominal height of the font in pixels (its em size).
   /// \returns The font or a FreeType error code
-  [[nodiscard]] static std::expected<ft_font, ft_error> create(ft_library const& library,
-                                                               std::span<std::uint8_t const> data, std::uint8_t id,
-                                                               std::uint16_t pixel_height) noexcept;
+  [[nodiscard]] static std::expected<basic_ft_font, ft_error> create(ft_library const& library,
+                                                                     std::span<std::uint8_t const> data,
+                                                                     std::uint8_t id,
+                                                                     std::uint16_t pixel_height) noexcept;
 
-  ft_font(ft_font const&) = delete;
-  ft_font(ft_font&& other) noexcept;
-  ~ft_font() noexcept;
+  basic_ft_font(basic_ft_font const&) = delete;
+  basic_ft_font(basic_ft_font&& other) noexcept;
+  ~basic_ft_font() noexcept;
 
-  ft_font& operator=(ft_font const&) = delete;
-  ft_font& operator=(ft_font&& other) noexcept;
+  basic_ft_font& operator=(basic_ft_font const&) = delete;
+  basic_ft_font& operator=(basic_ft_font&& other) noexcept;
 
   /// The distance in pixels from the top of a line of text to its baseline.
   [[nodiscard]] constexpr coordinate ascender() const noexcept { return ascender_; }
@@ -116,10 +124,10 @@ public:
   /// \param code_point  The code point whose glyph is to be rendered
   /// \param store  Memory to hold the glyph's bitmap; at least glyph_store_size() bytes
   /// \returns The rendered glyph. A glyph with no outline (such as a space) produces an empty bitmap.
-  [[nodiscard]] glyph_image render(char32_t code_point, std::span<std::byte> store) const noexcept;
+  [[nodiscard]] basic_glyph_image<Color> render(char32_t code_point, std::span<std::byte> store) const noexcept;
 
 private:
-  ft_font(FT_FaceRec_* DRAW_NONNULL face, std::uint8_t id) noexcept;
+  basic_ft_font(FT_FaceRec_* DRAW_NONNULL face, std::uint8_t id) noexcept;
 
   /// Returns the index of the glyph used to draw \p code_point.
   [[nodiscard]] unsigned glyph_index(char32_t code_point) const noexcept;
@@ -134,7 +142,17 @@ private:
   coordinate line_height_ = 0;
 };
 
+// The two instantiations are defined in ft_font.cpp.
+extern template class basic_ft_font<bool>;
+extern template class basic_ft_font<std::uint8_t>;
+
+/// A FreeType font whose glyphs are rendered with one bit per pixel.
+using ft_font = basic_ft_font<bool>;
+/// A FreeType font whose glyphs are anti-aliased, with eight bits of coverage per pixel.
+using ft_gray_font = basic_ft_font<std::uint8_t>;
+
 static_assert(glyph_font<ft_font>);
+static_assert(glyph_font<ft_gray_font>);
 
 }  // end namespace draw
 

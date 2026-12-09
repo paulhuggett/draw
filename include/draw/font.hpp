@@ -169,6 +169,9 @@ struct font {
 
   // The members below allow the font to be used by the glyph cache and text functions. See the glyph_font concept.
 
+  /// Glyphs are rendered with one bit per pixel.
+  using pixel_type = bool;
+
   /// Returns the value used to distinguish this font's glyphs in a glyph cache.
   [[nodiscard]] constexpr std::uint8_t cache_id() const noexcept { return id; }
 

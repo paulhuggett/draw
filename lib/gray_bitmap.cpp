@@ -219,6 +219,37 @@ void basic_bitmap<std::uint8_t>::copy(basic_bitmap<bool> const& source, point co
   this->copy_mono(source, dest_pos, foreground, std::nullopt);
 }
 
+void basic_bitmap<std::uint8_t>::copy_coverage(basic_bitmap const& source, point const dest_pos,
+                                               std::uint8_t const foreground,
+                                               std::optional<std::uint8_t> const background) noexcept {
+  assert((source.store_.empty() || store_.empty() || source.store_.data() != store_.data()) &&
+         "The source and destination must be different bitmaps");
+  auto const region = details::clip(dest_pos, source.width_, source.height_, width_, height_);
+  if (!region) {
+    return;
+  }
+  for (auto row = 0U; row < region->height; ++row) {
+    auto const src =
+        source.store_.subspan((std::size_t{region->src_y + row} * source.stride_) + region->src_x, region->width);
+    auto const dest = store_.subspan((std::size_t{region->dest_y + row} * stride_) + region->dest_x, region->width);
+    std::ranges::transform(src, dest, dest.begin(),
+                           [foreground, background](std::uint8_t const alpha, std::uint8_t const d) {
+                             return blend(background.value_or(d), foreground, alpha);
+                           });
+  }
+  this->mark_dirty(region->dest_rect());
+}
+
+void basic_bitmap<std::uint8_t>::copy(basic_bitmap const& source, point const dest_pos, std::uint8_t const foreground,
+                                      std::uint8_t const background) noexcept {
+  this->copy_coverage(source, dest_pos, foreground, background);
+}
+
+void basic_bitmap<std::uint8_t>::copy(basic_bitmap const& source, point const dest_pos,
+                                      std::uint8_t const foreground) noexcept {
+  this->copy_coverage(source, dest_pos, foreground, std::nullopt);
+}
+
 void basic_bitmap<std::uint8_t>::fill_row(unsigned const x0, unsigned const x1, unsigned const y,
                                           gray_pen const& pen) noexcept {
   assert(x0 <= x1 && x1 < width_ && y < height_);

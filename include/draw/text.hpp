@@ -114,21 +114,19 @@ constexpr coordinate string_width(Font const& f, std::u8string_view s) {
   });
 }
 
-template <typename Color>
-class basic_bitmap;
-class glyph_cache;
-
 /// Renders an individual glyph.
 ///
 /// \tparam Color  A color type
 /// \param bitmap  The destination bitmap
-/// \param gc  The glyph cache
+/// \param gc  The glyph cache. Its pixel type must match the font's.
 /// \param f  The font in which the character will be rendered
 /// \param code_point  The code point specifying the glyph to be drawn
 /// \param pos The pen position: the top of the line of text and the horizontal position of the glyph's origin
+/// \param args  Passed to the destination bitmap's copy() member function after the glyph and its position. For
+///   example, the foreground and background colors for an RGBA bitmap or a transfer_mode for a monochrome bitmap.
 template <typename Color, glyph_font Font, typename... Args>
-void draw_char(basic_bitmap<Color>& bitmap, glyph_cache& gc, Font const& f, char32_t const code_point, point pos,
-               Args&&... args) {
+void draw_char(basic_bitmap<Color>& bitmap, basic_glyph_cache<typename Font::pixel_type>& gc, Font const& f,
+               char32_t const code_point, point pos, Args&&... args) {
   if (pos.x > bitmap.width() || pos.y > bitmap.height()) {
     return;
   }
@@ -146,14 +144,14 @@ void draw_char(basic_bitmap<Color>& bitmap, glyph_cache& gc, Font const& f, char
 ///
 /// \tparam Color  A color type
 /// \param bitmap  The destination bitmap
-/// \param gc  The glyph cache
+/// \param gc  The glyph cache. Its pixel type must match the font's.
 /// \param f  The font in which the character will be rendered
 /// \param s  The UTF-8 encoded string to be drawn
 /// \param pos  The position for the first of the run of glyphs
 /// \returns  The origin position \p pos with the x coordinate increased by the width of all the rendered glyphs.
 template <typename Color, glyph_font Font, typename... Args>
-point draw_string(basic_bitmap<Color>& bitmap, glyph_cache& gc, Font const& f, std::u8string_view s, point pos,
-                  Args&&... args) {
+point draw_string(basic_bitmap<Color>& bitmap, basic_glyph_cache<typename Font::pixel_type>& gc, Font const& f,
+                  std::u8string_view s, point pos, Args&&... args) {
   coordinate const new_x = scan_string(f, s, [&args..., &bitmap, &gc, &f, &pos](char32_t code_point, coordinate x) {
     draw_char(bitmap, gc, f, code_point, {.x = static_cast<coordinate>(pos.x + x), .y = pos.y}, args...);
   });

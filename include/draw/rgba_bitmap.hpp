@@ -51,7 +51,6 @@
 namespace draw {
 
 struct font;
-class glyph_cache;
 
 template <>
 struct basic_pen<rgba> {
@@ -78,8 +77,6 @@ using rgba_premult_pen = basic_pen<rgba_premult>;
 
 template <>
 class basic_bitmap<rgba> {
-  friend class glyph_cache;
-
 public:
   constexpr basic_bitmap() noexcept = default;
   constexpr basic_bitmap(std::span<rgba_premult> const& store, std::uint16_t const width,

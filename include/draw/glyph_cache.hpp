@@ -46,6 +46,7 @@
 // Local includes
 #include "draw/font.hpp"
 #include "draw/glyph_font.hpp"
+#include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/plru_cache.hpp"
 
@@ -60,10 +61,19 @@ using range_font_t =
 
 }  // end namespace details
 
+/// A font whose glyphs are rendered with pixels of type Color.
+template <typename Font, typename Color>
+concept glyph_font_of = glyph_font<Font> && std::same_as<typename Font::pixel_type, Color>;
+
 /// Holds a small number of recently drawn glyphs. Each glyph occupies one of a fixed number of equally sized slots
 /// in a block of memory supplied by the caller. Glyphs from more than one font may share a cache provided that the
-/// fonts have distinct cache IDs and that the slots are large enough for the glyphs of every font.
-class glyph_cache {
+/// fonts have distinct cache IDs, that they render glyphs with the same pixel type, and that the slots are large
+/// enough for the glyphs of every font.
+///
+/// \tparam Color  The pixel type of the cached glyphs: bool for one bit per pixel, std::uint8_t for eight bits of
+///   coverage per pixel.
+template <typename Color>
+class basic_glyph_cache {
 private:
   template <std::ranges::input_range FontsRange>
   [[nodiscard]] static constexpr std::size_t get_store_size(FontsRange&& fonts) noexcept {
@@ -74,23 +84,25 @@ private:
   }
 
 public:
+  using image_type = basic_glyph_image<Color>;
+
   /// Creates a cache whose slots are large enough for the glyphs of every font in a range.
   template <std::ranges::input_range Range>
-    requires glyph_font<details::range_font_t<Range>>
-  constexpr glyph_cache(Range&& fonts, std::span<std::byte> const& store) noexcept
-      : glyph_cache(get_store_size(std::forward<Range>(fonts)), store) {}
+    requires glyph_font_of<details::range_font_t<Range>, Color>
+  constexpr basic_glyph_cache(Range&& fonts, std::span<std::byte> const& store) noexcept
+      : basic_glyph_cache(get_store_size(std::forward<Range>(fonts)), store) {}
 
   /// Creates a cache whose slots are large enough for the glyphs of a single font.
-  template <glyph_font Font>
-  constexpr glyph_cache(Font const& f, std::span<std::byte> const& store) noexcept
-      : glyph_cache(f.glyph_store_size(), store) {}
+  template <glyph_font_of<Color> Font>
+  constexpr basic_glyph_cache(Font const& f, std::span<std::byte> const& store) noexcept
+      : basic_glyph_cache(f.glyph_store_size(), store) {}
 
   /// Creates a cache with slots of the given size. Use this when the cache will hold glyphs from fonts of different
   /// types.
   ///
   /// \param slot_size  The number of bytes in each slot: the largest glyph_store_size() of the fonts to be cached
   /// \param store  Memory for the cached glyphs: at least get_size(slot_size) bytes
-  constexpr glyph_cache(std::size_t const slot_size, std::span<std::byte> const& store) noexcept
+  constexpr basic_glyph_cache(std::size_t const slot_size, std::span<std::byte> const& store) noexcept
       : store_size_{slot_size}, store_{store} {
     assert(store_.size_bytes() >= get_size(slot_size) && "The glyph cache store is too small");
   }
@@ -98,8 +110,8 @@ public:
   /// Returns the rendered glyph for \p code_point in font \p f, rendering it if it is not in the cache.
   ///
   /// The returned reference remains valid until the next call to get().
-  template <glyph_font Font>
-  [[nodiscard]] glyph_image const& get(Font const& f, char32_t const code_point) {
+  template <glyph_font_of<Color> Font>
+  [[nodiscard]] image_type const& get(Font const& f, char32_t const code_point) {
     assert(f.glyph_store_size() <= store_size_ && "The font's glyphs are too large for this cache");
     auto const key =
         (static_cast<std::uint32_t>(f.cache_id()) << icubaby::code_point_bits) | static_cast<std::uint32_t>(code_point);
@@ -111,12 +123,12 @@ public:
 
   /// Returns the number of bytes of store needed for a cache holding glyphs from a range of fonts.
   template <std::ranges::input_range FontsRange>
-    requires glyph_font<details::range_font_t<FontsRange>>
+    requires glyph_font_of<details::range_font_t<FontsRange>, Color>
   [[nodiscard]] static constexpr std::size_t get_size(FontsRange&& fonts) noexcept {
-    return get_size(glyph_cache::get_store_size(std::forward<FontsRange>(fonts)));
+    return get_size(basic_glyph_cache::get_store_size(std::forward<FontsRange>(fonts)));
   }
   /// Returns the number of bytes of store needed for a cache holding glyphs from a single font.
-  template <glyph_font Font>
+  template <glyph_font_of<Color> Font>
   [[nodiscard]] static constexpr std::size_t get_size(Font const& f) noexcept {
     return get_size(f.glyph_store_size());
   }
@@ -136,8 +148,13 @@ private:
   std::size_t store_size_;
   /// A block of memory that is large enough to contain a full cache of the largest glyph in the font.
   std::span<std::byte> store_;
-  plru_cache<std::uint32_t, glyph_image, 8U, 2U> cache_;
+  plru_cache<std::uint32_t, image_type, 8U, 2U> cache_;
 };
+
+/// A cache of glyphs rendered with one bit per pixel.
+using glyph_cache = basic_glyph_cache<bool>;
+/// A cache of glyphs rendered with eight bits of coverage per pixel.
+using gray_glyph_cache = basic_glyph_cache<std::uint8_t>;
 
 }  // end namespace draw
 
