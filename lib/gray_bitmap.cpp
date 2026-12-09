@@ -48,53 +48,12 @@
 
 // Local includes
 #include "draw/basic_bitmap.hpp"
+#include "draw/copy_region.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/types.hpp"
 #include "draw/wu_line.hpp"
 
 namespace {
-
-/// The portion of a source bitmap that is visible once it is placed in a destination bitmap.
-struct copy_region {
-  unsigned src_x;
-  unsigned src_y;
-  unsigned dest_x;
-  unsigned dest_y;
-  unsigned width;
-  unsigned height;
-
-  /// Returns the area of the destination bitmap covered by the region.
-  [[nodiscard]] constexpr draw::rect dest_rect() const noexcept {
-    return {.top = static_cast<draw::coordinate>(dest_y),
-            .left = static_cast<draw::coordinate>(dest_x),
-            .bottom = static_cast<draw::coordinate>(dest_y + height - 1U),
-            .right = static_cast<draw::coordinate>(dest_x + width - 1U)};
-  }
-};
-
-/// Clips a source bitmap of size (src_width × src_height) placed at dest_pos to the bounds of a destination bitmap of
-/// size (dest_width × dest_height).
-///
-/// \returns The visible region or std::nullopt if no part of the source is visible.
-[[nodiscard]] constexpr std::optional<copy_region> clip(draw::point const dest_pos, int const src_width,
-                                                        int const src_height, int const dest_width,
-                                                        int const dest_height) noexcept {
-  auto const src_x = std::max(0, -int{dest_pos.x});
-  auto const src_y = std::max(0, -int{dest_pos.y});
-  auto const dest_x = std::max(0, int{dest_pos.x});
-  auto const dest_y = std::max(0, int{dest_pos.y});
-  auto const width = std::min(src_width - src_x, dest_width - dest_x);
-  auto const height = std::min(src_height - src_y, dest_height - dest_y);
-  if (width <= 0 || height <= 0) {
-    return std::nullopt;
-  }
-  return copy_region{.src_x = static_cast<unsigned>(src_x),
-                     .src_y = static_cast<unsigned>(src_y),
-                     .dest_x = static_cast<unsigned>(dest_x),
-                     .dest_y = static_cast<unsigned>(dest_y),
-                     .width = static_cast<unsigned>(width),
-                     .height = static_cast<unsigned>(height)};
-}
 
 /// Returns true if pixel x of a pattern row (or monochrome bitmap row) is set.
 [[nodiscard]] constexpr bool is_set(std::byte const bits, unsigned const x) noexcept {
@@ -198,7 +157,7 @@ void basic_bitmap<std::uint8_t>::dump(std::FILE* const stream) const {
 
 void basic_bitmap<std::uint8_t>::copy(basic_bitmap const& source, point const dest_pos,
                                       transfer_mode const mode) noexcept {
-  auto const region = clip(dest_pos, source.width_, source.height_, width_, height_);
+  auto const region = details::clip(dest_pos, source.width_, source.height_, width_, height_);
   if (!region) {
     return;
   }
@@ -233,7 +192,7 @@ void basic_bitmap<std::uint8_t>::copy(basic_bitmap const& source, point const de
 void basic_bitmap<std::uint8_t>::copy_mono(basic_bitmap<bool> const& source, point const dest_pos,
                                            std::uint8_t const foreground,
                                            std::optional<std::uint8_t> const background) noexcept {
-  auto const region = clip(dest_pos, source.width(), source.height(), width_, height_);
+  auto const region = details::clip(dest_pos, source.width(), source.height(), width_, height_);
   if (!region) {
     return;
   }
