@@ -36,6 +36,7 @@ add_subdirectory(font)
 add_library(draw STATIC )
 target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/basic_bitmap.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/copy_region.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/gray_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/mono_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/rgba_bitmap.hpp"

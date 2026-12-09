@@ -40,6 +40,8 @@
 #include <span>
 #include <utility>
 
+#include "draw/copy_region.hpp"
+#include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/wu_line.hpp"
 
@@ -93,39 +95,85 @@ void expand_mono_row(std::span<std::byte const> const src_row, unsigned src_x, s
   }
 }
 
+/// Approximates x / 255 rounded to the nearest integer, using the same formula as rgba_premult::composite().
+[[nodiscard]] constexpr unsigned div255(unsigned const x) noexcept {
+  return (x + 0x80U + (x >> 8U)) >> 8U;
+}
+
+/// Mixes two premultiplied colors, returning (foreground × alpha) + (background × (1 - alpha)) where alpha is in the
+/// range [0, 0xFF].
+[[nodiscard]] constexpr draw::rgba_premult mix(draw::rgba_premult const& foreground,
+                                               draw::rgba_premult const& background, unsigned const alpha) noexcept {
+  auto const inverse = 0xFFU - alpha;
+  auto const channel = [alpha, inverse](std::uint8_t const fg, std::uint8_t const bg) {
+    return static_cast<std::uint8_t>(div255((fg * alpha) + (bg * inverse)));
+  };
+  return {channel(foreground.r, background.r), channel(foreground.g, background.g), channel(foreground.b, background.b),
+          channel(foreground.a, background.a)};
+}
+
+/// Composites a row of a grayscale coverage bitmap onto a row of RGBA pixels.
+///
+/// \param src  The source pixels: the opacity of the foreground color over the background color.
+/// \param dest  The destination pixels. Must be the same size as src.
+/// \param foreground  The color composited where the source is 0xFF.
+/// \param background  The color composited where the source is 0x00.
+void expand_gray_row(std::span<std::uint8_t const> const src, std::span<draw::rgba_premult> const dest,
+                     draw::rgba_premult const& foreground, draw::rgba_premult const& background) noexcept {
+  assert(src.size() == dest.size());
+  std::ranges::transform(src, dest, dest.begin(),
+                         [&foreground, &background](std::uint8_t const alpha, draw::rgba_premult const& d) {
+                           // Fully covered and fully uncovered pixels are the common cases (for example, the
+                           // interior and surroundings of a glyph) and need no mixing.
+                           if (alpha == 0xFFU) {
+                             return d.composite(foreground);
+                           }
+                           if (alpha == 0x00U) {
+                             return d.composite(background);
+                           }
+                           return d.composite(mix(foreground, background, alpha));
+                         });
+}
+
 }  // end anonymous namespace
 
 namespace draw {
 
 void basic_bitmap<rgba>::copy(basic_bitmap<bool> const& source, point const dest_pos, rgba const& foreground,
                               rgba const& background) noexcept {
-  // Clip the source to the bounds of this bitmap.
-  auto const src_x = std::max(0, -int{dest_pos.x});
-  auto const src_y = std::max(0, -int{dest_pos.y});
-  auto const dest_x = std::max(0, int{dest_pos.x});
-  auto const dest_y = std::max(0, int{dest_pos.y});
-  auto const w = std::min(int{source.width()} - src_x, int{width_} - dest_x);
-  auto const h = std::min(int{source.height()} - src_y, int{height_} - dest_y);
-  if (w <= 0 || h <= 0) {
+  auto const region = details::clip(dest_pos, source.width(), source.height(), width_, height_);
+  if (!region) {
     return;  // No part of the source is visible.
   }
-
   auto const fg = rgba_premult{foreground};
   auto const bg = rgba_premult{background};
   auto const src_store = source.store();
   auto const src_stride = std::size_t{source.stride()};
-  for (auto row = 0; row < h; ++row) {
-    auto const src_row = src_store.subspan(static_cast<std::size_t>(src_y + row) * src_stride, src_stride);
-    auto const dest =
-        store_.subspan((static_cast<std::size_t>(dest_y + row) * stride_) + static_cast<std::size_t>(dest_x),
-                       static_cast<std::size_t>(w));
-    expand_mono_row(src_row, static_cast<unsigned>(src_x), dest, fg, bg);
+  for (auto row = 0U; row < region->height; ++row) {
+    auto const src_row = src_store.subspan((std::size_t{region->src_y} + row) * src_stride, src_stride);
+    auto const dest = store_.subspan(((std::size_t{region->dest_y} + row) * stride_) + region->dest_x, region->width);
+    expand_mono_row(src_row, region->src_x, dest, fg, bg);
   }
+  this->mark_dirty(region->dest_rect());
+}
 
-  this->mark_dirty({.top = static_cast<coordinate>(dest_y),
-                    .left = static_cast<coordinate>(dest_x),
-                    .bottom = static_cast<coordinate>(dest_y + h - 1),
-                    .right = static_cast<coordinate>(dest_x + w - 1)});
+void basic_bitmap<rgba>::copy(basic_bitmap<std::uint8_t> const& source, point const dest_pos, rgba const& foreground,
+                              rgba const& background) noexcept {
+  auto const region = details::clip(dest_pos, source.width(), source.height(), width_, height_);
+  if (!region) {
+    return;  // No part of the source is visible.
+  }
+  auto const fg = rgba_premult{foreground};
+  auto const bg = rgba_premult{background};
+  auto const src_store = source.store();
+  auto const src_stride = std::size_t{source.stride()};
+  for (auto row = 0U; row < region->height; ++row) {
+    auto const src =
+        src_store.subspan(((std::size_t{region->src_y} + row) * src_stride) + region->src_x, region->width);
+    auto const dest = store_.subspan(((std::size_t{region->dest_y} + row) * stride_) + region->dest_x, region->width);
+    expand_gray_row(src, dest, fg, bg);
+  }
+  this->mark_dirty(region->dest_rect());
 }
 
 void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned const y,
