@@ -198,7 +198,7 @@ int main() {
   // the C++ exception-handling runtime to the program.)
   std::array const cached_fonts{std::cref(f->title), std::cref(f->text)};
   auto const glyph_cache_size = draw::gray_glyph_cache::get_size(cached_fonts);
-  std::unique_ptr<std::byte[]> const glyph_cache_store{new std::byte[glyph_cache_size]};
+  auto const glyph_cache_store = std::make_unique<std::byte[]>(glyph_cache_size);
   draw::gray_glyph_cache gc{cached_fonts, std::span{glyph_cache_store.get(), glyph_cache_size}};
 
   st7789 display{st7789::config{}};

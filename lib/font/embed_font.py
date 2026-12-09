@@ -29,13 +29,11 @@
 #  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 #  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 # ===----------------------------------------------------------------------===//
-"""Convert a font file into C++ source so that it can be linked into a program.
-
-FreeType can then open the font without any file system access. Two files are written to the output directory:
-
-- draw/<name>.hpp declares 'draw::<name>', a std::array<std::uint8_t, N> holding the contents of the font file.
-- <name>.cpp defines that array.
-"""
+"""Convert a font file into C++ source so that it can be linked into a program."""
+# FreeType can then open the font without any file system access. Two files are written to the output directory:
+#
+# - draw/<name>.hpp declares 'draw::<name>', a std::array<std::uint8_t, N> holding the contents of the font file.
+# - <name>.cpp defines that array.
 import argparse
 import pathlib
 import sys
