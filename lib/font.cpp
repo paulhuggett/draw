@@ -47,6 +47,37 @@ namespace {
   return (pixels & (std::byte{1U} << bit)) != std::byte{0U} ? 'X' : ' ';
 }
 
+/// Returns true if a glyph's pixel is set.
+///
+/// \param bitmaps  The glyph's pixels, stored in columns of \p height bytes as described by draw::font.
+/// \param height  The font's height in bytes.
+/// \param x  The column of the pixel.
+/// \param y  The row of the pixel.
+[[nodiscard]] bool is_pixel_set(draw::trivial_span<std::byte const> const& bitmaps, unsigned const height,
+                                unsigned const x, std::size_t const y) {
+  auto const src_index = (x * height) + (y / 8U);
+  assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
+  return (bitmaps[src_index] & (std::byte{1U} << (y % 8U))) != std::byte{0U};
+}
+
+/// Returns eight horizontally adjacent pixels of a glyph packed into a byte: the pixel at \p x is in the most
+/// significant bit, the pixel at x + 7 in the least.
+///
+/// \param bitmaps  The glyph's pixels, stored in columns of \p height bytes as described by draw::font.
+/// \param height  The font's height in bytes.
+/// \param x  The column of the first pixel.
+/// \param y  The row of the pixels.
+[[nodiscard]] std::byte pack_pixels(draw::trivial_span<std::byte const> const& bitmaps, unsigned const height,
+                                    unsigned const x, std::size_t const y) {
+  auto pixels = std::byte{0U};
+  for (auto bit = 0U; bit < 8U; ++bit) {
+    if (is_pixel_set(bitmaps, height, x + bit, y)) {
+      pixels |= std::byte{0x80U} >> bit;
+    }
+  }
+  return pixels;
+}
+
 }  // end anonymous namespace
 
 namespace draw {
@@ -68,24 +99,14 @@ glyph_image font::render(char32_t const code_point, std::span<std::byte> bitmap_
 
     auto x = 0U;
 
-    if (width >= 8U) {
-      // Assign whole bytes.
-      for (; x < (width & ~0b111U); x += 8U) {
-        auto pixels = std::byte{0U};
-        for (auto bit = 0U; bit < 8U; ++bit) {
-          auto const src_index = ((x + bit) * this->height) + (y / 8U);
-          assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
-          if ((bitmaps[src_index] & (std::byte{1U} << (y % 8U))) != std::byte{0U}) {
-            pixels |= std::byte{0x80U} >> bit;
-          }
-        }
-
-        auto const dest_index = y * bitmap.stride() + (x / 8U);
-        assert(dest_index < bitmap_store.size() && "The destination byte is not within the bitmap store");
-        bitmap_store[dest_index] = pixels;
-        for (auto ctr = 0U; ctr < 8U; ++ctr) {
-          trace("{}", get_pixel_for_trace(pixels, 7 - ctr));
-        }
+    // Assign whole bytes.
+    for (; x < (width & ~0b111U); x += 8U) {
+      auto const pixels = pack_pixels(bitmaps, this->height, x, y);
+      auto const dest_index = y * bitmap.stride() + (x / 8U);
+      assert(dest_index < bitmap_store.size() && "The destination byte is not within the bitmap store");
+      bitmap_store[dest_index] = pixels;
+      for (auto ctr = 0U; ctr < 8U; ++ctr) {
+        trace("{}", get_pixel_for_trace(pixels, 7 - ctr));
       }
     }
 
@@ -97,13 +118,11 @@ glyph_image font::render(char32_t const code_point, std::span<std::byte> bitmap_
       bitmap_store[dest_index] = std::byte{0U};
     }
     for (; x < width; ++x) {
-      auto const src_index = (x * this->height) + (y / 8U);
-      assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
-      auto const pixel = bitmaps[src_index] & (std::byte{1U} << (y % 8U));
-      if (pixel != std::byte{0U}) {
+      auto const pixel = is_pixel_set(bitmaps, this->height, x, y);
+      if (pixel) {
         bitmap.set(point{.x = static_cast<coordinate>(x), .y = static_cast<coordinate>(y)}, black_pen);
       }
-      trace("{}", pixel != std::byte{0U} ? 'X' : ' ');
+      trace("{}", pixel ? 'X' : ' ');
     }
     trace("|{0}\n", y == this->baseline ? "<-" : "");
   }

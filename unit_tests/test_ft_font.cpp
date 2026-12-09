@@ -84,7 +84,7 @@ std::vector<std::string> rows(draw::gray_bitmap const& bm) {
     std::string row;
     for (auto x = 0U; x < bm.width(); ++x) {
       auto const v = store[(std::size_t{y} * bm.stride()) + x];
-      row += v == 0U ? '.' : "0123456789ABCDEF"[v >> 4U];
+      row += v == 0U ? '.' : "0123456789ABCDEF"[v / 16U];
     }
     result.push_back(std::move(row));
   }
@@ -95,8 +95,6 @@ class FtFont : public testing::Test {
 protected:
   static constexpr auto font_id = std::uint8_t{0x40};
   static constexpr auto pixel_height = std::uint16_t{16};
-
-  FtFont() : library_{create_library()}, font_{create_font(library_)} {}
 
   [[nodiscard]] draw::ft_font const& font() const noexcept { return font_; }
 
@@ -112,8 +110,8 @@ private:
     return std::move(font).value();
   }
 
-  draw::ft_library library_;
-  draw::ft_font font_;
+  draw::ft_library library_ = create_library();
+  draw::ft_font font_ = create_font(library_);
 };
 
 TEST(FtFontCreate, BadDataIsAnError) {
@@ -206,8 +204,8 @@ TEST_F(FtFont, StringWidthIncludesKerning) {
 
 TEST_F(FtFont, RenderIntoDirtyStore) {
   // A glyph rendered into memory that has been used for something else must not contain any of the previous pixels.
-  std::vector<std::byte> clean(font().glyph_store_size(), std::byte{0x00});
-  std::vector<std::byte> dirty(font().glyph_store_size(), std::byte{0xFF});
+  std::vector clean(font().glyph_store_size(), std::byte{0x00});
+  std::vector dirty(font().glyph_store_size(), std::byte{0xFF});
   for (auto const c : std::u32string_view{U"A.gj@"}) {
     EXPECT_EQ(rows(font().render(c, dirty).bitmap), rows(font().render(c, clean).bitmap))
         << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
@@ -341,8 +339,6 @@ protected:
   static constexpr auto font_id = std::uint8_t{0x41};
   static constexpr auto pixel_height = std::uint16_t{16};
 
-  FtGrayFont() : library_{create_library()}, font_{create_font(library_)} {}
-
   [[nodiscard]] draw::ft_gray_font const& font() const noexcept { return font_; }
 
 private:
@@ -357,8 +353,8 @@ private:
     return std::move(font).value();
   }
 
-  draw::ft_library library_;
-  draw::ft_gray_font font_;
+  draw::ft_library library_ = create_library();
+  draw::ft_gray_font font_ = create_font(library_);
 };
 
 TEST_F(FtGrayFont, Metrics) {
@@ -412,8 +408,8 @@ TEST_F(FtGrayFont, Kerning) {
 }
 
 TEST_F(FtGrayFont, RenderIntoDirtyStore) {
-  std::vector<std::byte> clean(font().glyph_store_size(), std::byte{0x00});
-  std::vector<std::byte> dirty(font().glyph_store_size(), std::byte{0xFF});
+  std::vector clean(font().glyph_store_size(), std::byte{0x00});
+  std::vector dirty(font().glyph_store_size(), std::byte{0xFF});
   for (auto const c : std::u32string_view{U"A.gj@"}) {
     EXPECT_EQ(rows(font().render(c, dirty).bitmap), rows(font().render(c, clean).bitmap))
         << "glyph U+" << std::hex << static_cast<std::uint32_t>(c);
