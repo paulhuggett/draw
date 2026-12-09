@@ -6,6 +6,7 @@ path = [
   ".codacy.yaml",
   "README.md",
   "pico/README.md",
+  "lib/font/dejavu/README.md",
   "demo/expected.json",
   "lib/font/sans_font/**/*"
 ]
@@ -25,3 +26,11 @@ SPDX-License-Identifier = "MIT"
 path = "pico/pico_sdk_import.cmake"
 SPDX-FileCopyrightText = "Copyright 2020 (c) 2020 Raspberry Pi (Trading) Ltd."
 SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "lib/font/dejavu/DejaVuSans-Latin1.ttf"
+SPDX-FileCopyrightText = [
+  "Copyright (c) 2003 by Bitstream, Inc.",
+  "Copyright (c) 2006 by Tavmjong Bah"
+]
+SPDX-License-Identifier = "LicenseRef-DejaVu"

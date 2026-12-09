@@ -86,3 +86,27 @@ target_include_directories(draw-font
 )
 set_target_properties(draw-font PROPERTIES LINKER_LANGUAGE CXX)
 setup_target(draw-font)
+
+if (DRAW_FREETYPE)
+  # TrueType fonts are embedded in the program as arrays of bytes which FreeType reads directly.
+  add_custom_command(
+    COMMAND
+      "${Python3_EXECUTABLE}" embed_font.py --name dejavu_sans_ttf -o "${CMAKE_CURRENT_BINARY_DIR}" dejavu/DejaVuSans-Latin1.ttf
+    OUTPUT
+      "${CMAKE_CURRENT_BINARY_DIR}/draw/dejavu_sans_ttf.hpp"
+      "${CMAKE_CURRENT_BINARY_DIR}/dejavu_sans_ttf.cpp"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Embedding DejaVu Sans"
+    DEPENDS
+      embed_font.py
+      dejavu/DejaVuSans-Latin1.ttf
+  )
+  add_library(draw-ft-fonts STATIC)
+  target_sources(draw-ft-fonts PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/draw/dejavu_sans_ttf.hpp"
+    "${CMAKE_CURRENT_BINARY_DIR}/dejavu_sans_ttf.cpp"
+    embed_font.py
+  )
+  target_include_directories(draw-ft-fonts PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
+  setup_target(draw-ft-fonts)
+endif()

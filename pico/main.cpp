@@ -34,11 +34,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <span>
 #include <string_view>
+#include <utility>
 
 #include "pico/stdlib.h"
 
-#include "draw/all_fonts.hpp"
+#include "draw/dejavu_sans_ttf.hpp"
+#include "draw/ft_font.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/rgba_bitmap.hpp"
 #include "draw/text.hpp"
@@ -67,10 +73,35 @@ constexpr rgba orange{.r = 0xFF, .g = 0x80, .b = 0x00};
   return {reinterpret_cast<char8_t const*>(s.data()), s.size()};
 }
 
-void draw_background(draw::rgba_bitmap& bm, draw::glyph_cache& gc) {
+/// The demo's text is drawn in DejaVu Sans, anti-aliased by FreeType, at two sizes.
+struct fonts {
+  // The library must outlive the fonts, so it is declared (and constructed) first and destroyed last.
+  draw::ft_library library;
+  draw::ft_gray_font title;
+  draw::ft_gray_font text;
+};
+
+[[nodiscard]] std::expected<fonts, draw::ft_error> open_fonts() {
+  auto library = draw::ft_library::create();
+  if (!library) {
+    return std::unexpected{library.error()};
+  }
+  // Fonts sharing a glyph cache must have different IDs.
+  auto title = draw::ft_gray_font::create(*library, draw::dejavu_sans_ttf, /*id=*/1, /*pixel_height=*/32);
+  if (!title) {
+    return std::unexpected{title.error()};
+  }
+  auto text = draw::ft_gray_font::create(*library, draw::dejavu_sans_ttf, /*id=*/2, /*pixel_height=*/16);
+  if (!text) {
+    return std::unexpected{text.error()};
+  }
+  return fonts{.library = std::move(*library), .title = std::move(*title), .text = std::move(*text)};
+}
+
+void draw_background(draw::rgba_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f) {
   bm.paint_rect(bm.bounds(), pen(black));
-  draw::draw_string(bm, gc, draw::sans32, u8"draw", {.x = 8, .y = 4}, white, black);
-  draw::draw_string(bm, gc, draw::sans16, u8"ST7789 240×240 on Pico 2", {.x = 8, .y = 40}, orange, black);
+  draw::draw_string(bm, gc, f.title, u8"draw", {.x = 8, .y = 4}, white, black);
+  draw::draw_string(bm, gc, f.text, u8"ST7789 240×240 on Pico 2", {.x = 8, .y = 40}, orange, black);
 
   // Colour bars.
   constexpr std::array bars{
@@ -133,14 +164,14 @@ private:
 
 /// Shows the frame rate in the bitmap. The frame rate and the longest time taken to update
 /// the display are also written to stdio.
-void show_stats(draw::rgba_bitmap& bm, draw::glyph_cache& gc, st7789 const& display, unsigned const frames,
-                std::int64_t const max_update_us) {
+void show_stats(draw::rgba_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f, st7789 const& display,
+                unsigned const frames, std::int64_t const max_update_us) {
   constexpr std::string_view prefix = "fps: ";
   std::array<char, 16> buffer{};
   auto* out = std::ranges::copy(prefix, buffer.data()).out;
   out = std::to_chars(out, buffer.data() + buffer.size(), frames).ptr;
   bm.paint_rect({.top = 218, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1}, pen(black));
-  draw::draw_string(bm, gc, draw::sans16, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
+  draw::draw_string(bm, gc, f.text, as_u8({buffer.data(), static_cast<std::size_t>(out - buffer.data())}),
                     {.x = 8, .y = 220}, white, black);
   std::printf("fps: %u, longest update: %lld us (SPI %u Hz)\n", frames, static_cast<long long>(max_update_us),
               display.baudrate());
@@ -153,15 +184,29 @@ int main() {
 
   // Static storage rather than the (small) stack: the frame buffer alone is 225 KiB.
   static std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)> frame_store;
-  static std::array<std::byte, draw::glyph_cache::get_size(draw::all_fonts)> glyph_cache_store;
+
+  auto const f = open_fonts();
+  if (!f) {
+    // Keep reporting the error so that it is seen whenever a serial terminal is connected.
+    for (;;) {
+      std::printf("Could not open the fonts: FreeType error %d\n", f.error());
+      sleep_ms(1000);
+    }
+  }
+  // The glyph cache's slots must be large enough for the glyphs of both fonts. Its size depends on the fonts, so it
+  // is allocated once they have been opened. (Not as a std::vector<>: it can throw std::length_error, which would add
+  // the C++ exception-handling runtime to the program.)
+  std::array const cached_fonts{std::cref(f->title), std::cref(f->text)};
+  auto const glyph_cache_size = draw::gray_glyph_cache::get_size(cached_fonts);
+  auto const glyph_cache_store = std::make_unique<std::byte[]>(glyph_cache_size);
+  draw::gray_glyph_cache gc{cached_fonts, std::span{glyph_cache_store.get(), glyph_cache_size}};
 
   st7789 display{st7789::config{}};
   display.init();
 
   draw::rgba_bitmap bitmap{frame_store, frame_width, frame_height};
-  draw::glyph_cache gc{draw::all_fonts, glyph_cache_store};
 
-  draw_background(bitmap, gc);
+  draw_background(bitmap, gc, *f);
   display.refresh(bitmap);
 
   // Run at (up to) 60 frames per second.
@@ -179,7 +224,7 @@ int main() {
     // Once a second, report the frame rate and update time. The text is sent to the display
     // with the ball so that the time this takes is measured too.
     if (auto const now = get_absolute_time(); absolute_time_diff_us(last_report, now) >= 1'000'000) {
-      show_stats(bitmap, gc, display, frames, max_update_us);
+      show_stats(bitmap, gc, *f, display, frames, max_update_us);
       frames = 0U;
       max_update_us = 0;
       last_report = now;

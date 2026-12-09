@@ -116,6 +116,24 @@ public:
   /// \param dest_pos  The position in this bitmap of the source's top-left pixel.
   /// \param foreground  The intensity used for set source pixels.
   void copy(basic_bitmap<bool> const& source, point dest_pos, std::uint8_t foreground) noexcept;
+  /// Composites a grayscale coverage bitmap onto this bitmap. Each source pixel is the opacity of the foreground
+  /// intensity over the background intensity: 0xFF gives the foreground, 0x00 the background, and values in between
+  /// a proportional mix of the two. The source and destination stores must not overlap.
+  ///
+  /// \param source  The grayscale bitmap whose pixels give the foreground intensity's opacity.
+  /// \param dest_pos  The position in this bitmap of the source's top-left pixel.
+  /// \param foreground  The intensity used where the source is 0xFF.
+  /// \param background  The intensity used where the source is 0x00.
+  void copy(basic_bitmap const& source, point dest_pos, std::uint8_t foreground, std::uint8_t background) noexcept;
+  /// Composites a grayscale coverage bitmap onto this bitmap. The foreground intensity is blended with each
+  /// destination pixel with the opacity given by the corresponding source pixel: destination pixels where the source
+  /// is 0x00 are unchanged. This is how anti-aliased text is drawn over existing content. The source and destination
+  /// stores must not overlap.
+  ///
+  /// \param source  The grayscale bitmap whose pixels give the foreground intensity's opacity.
+  /// \param dest_pos  The position in this bitmap of the source's top-left pixel.
+  /// \param foreground  The intensity used where the source is 0xFF.
+  void copy(basic_bitmap const& source, point dest_pos, std::uint8_t foreground) noexcept;
 
   /// Sets every pixel in the bitmap to black. The bitmap is not marked as dirty.
   void clear() noexcept { std::ranges::fill(this->store(), std::uint8_t{0}); }
@@ -171,6 +189,8 @@ private:
   void line_vertical(coordinate x, coordinate y0, coordinate y1, gray_pen const& pen) noexcept;
   void copy_mono(basic_bitmap<bool> const& source, point dest_pos, std::uint8_t foreground,
                  std::optional<std::uint8_t> background) noexcept;
+  void copy_coverage(basic_bitmap const& source, point dest_pos, std::uint8_t foreground,
+                     std::optional<std::uint8_t> background) noexcept;
 
   /// Adds the supplied rectangle to the "dirty" area.
   constexpr void mark_dirty(rect const& modified) noexcept {

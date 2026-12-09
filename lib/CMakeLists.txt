@@ -42,6 +42,7 @@ target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/rgba_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/font.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/glyph_cache.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/glyph_font.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/iumap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/plru_cache.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/text.hpp"
@@ -54,7 +55,7 @@ target_sources(draw PRIVATE
   gray_bitmap.cpp
   mono_bitmap.cpp
   rgba_bitmap.cpp
-  glyph_cache.cpp
+  font.cpp
 )
 target_include_directories(draw
   INTERFACE "${DRAW_PROJECT_ROOT}/include"
@@ -63,4 +64,13 @@ target_include_directories(draw
 )
 target_link_libraries(draw PUBLIC draw-font)
 target_link_libraries(draw PUBLIC icubaby)
+if (DRAW_FREETYPE)
+  target_sources(draw PRIVATE
+    "${DRAW_PROJECT_ROOT}/include/draw/ft_font.hpp"
+    ft_font.cpp
+  )
+  target_compile_definitions(draw PUBLIC DRAW_FREETYPE=1)
+  target_link_libraries(draw PRIVATE freetype)
+  target_link_libraries(draw PUBLIC draw-ft-fonts)
+endif()
 setup_target(draw)

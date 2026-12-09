@@ -31,49 +31,46 @@
 #ifndef DRAW_TEXT_HPP
 #define DRAW_TEXT_HPP
 
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <string_view>
+#include <utility>
+
 // icubaby dependency
 #include "icubaby/icubaby.hpp"
 
 // Local includes
 #include "draw/font.hpp"
 #include "draw/glyph_cache.hpp"
+#include "draw/glyph_font.hpp"
 #include "draw/types.hpp"
 
 namespace draw {
 
 namespace details {
 
-[[nodiscard]] constexpr coordinate glyph_spacing(font const& f, glyph const& g,
-                                                 std::optional<char32_t> prev_code_point) {
-  if (!prev_code_point.has_value()) {
-    return 0;
-  }
-  auto space = static_cast<draw::coordinate>(f.spacing);
-  auto const kerning_pairs_end = std::end(g.kerns);
-  if (auto const kern_pos =
-          std::find_if(std::begin(g.kerns), kerning_pairs_end,
-                       [&prev_code_point](draw::kerning_pair const& kp) { return kp.preceding == prev_code_point; });
-      kern_pos != kerning_pairs_end) {
-    space -= static_cast<draw::coordinate>(kern_pos->distance);
-  }
-  return space;
-}
-
-template <typename DrawFn>
-[[nodiscard]] constexpr draw::coordinate scan_code_point(draw::coordinate x, draw::font const& f,
-                                                         char32_t const code_point,
-                                                         std::optional<char32_t> const prev_code_point, DrawFn&& draw) {
-  glyph const* const g = f.find_glyph(code_point);
-  x += glyph_spacing(f, *g, prev_code_point);
+template <glyph_font Font, typename DrawFn>
+[[nodiscard]] constexpr coordinate scan_code_point(coordinate x, Font const& f, char32_t const code_point,
+                                                   std::optional<char32_t> const prev_code_point, DrawFn&& draw) {
+  x = static_cast<coordinate>(x + f.space_before(prev_code_point, code_point));
   std::invoke(std::forward<DrawFn>(draw), code_point, x);
-  x += f.width(*g);
-  return x;
+  return static_cast<coordinate>(x + f.advance(code_point));
 }
 
 }  // end namespace details
 
-template <typename DrawFn>
-constexpr coordinate scan_string(font const& f, std::u8string_view s, DrawFn draw) {
+/// Calls \p draw with each code point in a UTF-8 encoded string and the horizontal position of its glyph's origin.
+///
+/// \param f  The font in which the string is to be drawn
+/// \param s  The UTF-8 encoded string
+/// \param draw  A function called as draw(char32_t code_point, coordinate x) for each code point in \p s
+/// \returns The total width of the string
+template <glyph_font Font, typename DrawFn>
+constexpr coordinate scan_string(Font const& f, std::u8string_view s, DrawFn draw) {
   auto x = coordinate{0};
 
   std::optional<char32_t> prev_cp;
@@ -99,59 +96,64 @@ constexpr coordinate scan_string(font const& f, std::u8string_view s, DrawFn dra
   return x;
 }
 
-/// Returns the width of the specified code-point in pixels. It does not include any inter-character spacing allowance.
+/// Returns the advance width of the specified code-point in pixels. It does not include any inter-character
+/// spacing allowance or kerning.
 ///
 /// \param f  A font instance
 /// \param code_point  The code point specifying the glyph to be drawn
 /// \returns The width of the specified glyph
-constexpr std::uint16_t char_width(font const& f, char32_t code_point) {
-  glyph const* const g = f.find_glyph(code_point);
-  assert(g != nullptr);
-  return f.width(*g);
+template <glyph_font Font>
+constexpr coordinate char_width(Font const& f, char32_t code_point) {
+  return f.advance(code_point);
 }
 
-constexpr coordinate string_width(font const& f, std::u8string_view s) {
+template <glyph_font Font>
+constexpr coordinate string_width(Font const& f, std::u8string_view s) {
   return scan_string(f, s, [](char32_t /*code_point*/, coordinate /*x*/) constexpr {
     // do nothing
   });
 }
 
-template <typename Color>
-class basic_bitmap;
-class glyph_cache;
-
 /// Renders an individual glyph.
 ///
 /// \tparam Color  A color type
 /// \param bitmap  The destination bitmap
-/// \param gc  The glyph cache
+/// \param gc  The glyph cache. Its pixel type must match the font's.
 /// \param f  The font in which the character will be rendered
 /// \param code_point  The code point specifying the glyph to be drawn
-/// \param pos The position at which the glyph should be drawn
-template <typename Color, typename... Args>
-void draw_char(basic_bitmap<Color>& bitmap, glyph_cache& gc, font const& f, char32_t const code_point, point pos,
-               Args&&... args) {
+/// \param pos The pen position: the top of the line of text and the horizontal position of the glyph's origin
+/// \param args  Passed to the destination bitmap's copy() member function after the glyph and its position. For
+///   example, the foreground and background colors for an RGBA bitmap or a transfer_mode for a monochrome bitmap.
+template <typename Color, glyph_font Font, typename... Args>
+void draw_char(basic_bitmap<Color>& bitmap, basic_glyph_cache<typename Font::pixel_type>& gc, Font const& f,
+               char32_t const code_point, point pos, Args&&... args) {
   if (pos.x > bitmap.width() || pos.y > bitmap.height()) {
     return;
   }
-  bitmap.copy(gc.get(f, code_point), pos, std::forward<Args>(args)...);
+  auto const& image = gc.get(f, code_point);
+  if (image.bitmap.width() == 0U || image.bitmap.height() == 0U) {
+    return;  // Nothing to draw (for example, a space).
+  }
+  bitmap.copy(
+      image.bitmap,
+      point{.x = static_cast<coordinate>(pos.x + image.offset.x), .y = static_cast<coordinate>(pos.y + image.offset.y)},
+      std::forward<Args>(args)...);
 }
 
 /// Renders a sequence of codepoints contained in a UTF-8 encoded string.
 ///
 /// \tparam Color  A color type
 /// \param bitmap  The destination bitmap
-/// \param gc  The glyph cache
+/// \param gc  The glyph cache. Its pixel type must match the font's.
 /// \param f  The font in which the character will be rendered
 /// \param s  The UTF-8 encoded string to be drawn
 /// \param pos  The position for the first of the run of glyphs
 /// \returns  The origin position \p pos with the x coordinate increased by the width of all the rendered glyphs.
-template <typename Color, typename... Args>
-point draw_string(basic_bitmap<Color>& bitmap, glyph_cache& gc, font const& f, std::u8string_view s, point pos,
-                  Args&&... args) {
+template <typename Color, glyph_font Font, typename... Args>
+point draw_string(basic_bitmap<Color>& bitmap, basic_glyph_cache<typename Font::pixel_type>& gc, Font const& f,
+                  std::u8string_view s, point pos, Args&&... args) {
   coordinate const new_x = scan_string(f, s, [&args..., &bitmap, &gc, &f, &pos](char32_t code_point, coordinate x) {
-    draw_char(bitmap, gc, f, code_point, {.x = static_cast<coordinate>(pos.x + x), .y = pos.y},
-              std::forward<Args>(args)...);
+    draw_char(bitmap, gc, f, code_point, {.x = static_cast<coordinate>(pos.x + x), .y = pos.y}, args...);
   });
   return {.x = static_cast<coordinate>(pos.x + new_x), .y = pos.y};
 }

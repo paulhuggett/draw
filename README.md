@@ -24,7 +24,7 @@ The two `curses` programs draw each pixel as a character in the terminal, so mak
 
 ### Building
 
-You need CMake, Ninja, a C++23 compiler, Python 3 and, for the two `curses` programs, the ncurses library and headers (on Debian and Ubuntu, `sudo apt-get install libncurses-dev`). The first time CMake runs it downloads the [icubaby](https://github.com/paulhuggett/icubaby) library and GoogleTest, so it needs network access.
+You need CMake, Ninja, a C++23 compiler, Python 3 and, for the two `curses` programs, the ncurses library and headers (on Debian and Ubuntu, `sudo apt-get install libncurses-dev`). The first time CMake runs it downloads the [icubaby](https://github.com/paulhuggett/icubaby) library, [FreeType](https://freetype.org) and GoogleTest, so it needs network access. To build without FreeType, add `-D DRAW_FREETYPE=No`.
 
 From the root of this repository:
 
@@ -52,9 +52,45 @@ To run the unit tests, which also run each demo briefly:
 ctest --test-dir build
 ```
 
+## TrueType fonts
+
+As well as its own bitmap fonts, the library can draw text in a TrueType font using [FreeType](https://freetype.org). The font file is built into the program, so nothing is read from disk at run time. [DejaVu Sans](lib/font/dejavu/), cut down to the Basic Latin and Latin-1 characters, is included as `draw::dejavu_sans_ttf`. FreeType is enabled by the `DRAW_FREETYPE` CMake option, which is on by default for desktop builds and off for embedded ones. The [Pico 2 demo](#raspberry-pi-pico-2-demo) turns it on.
+
+Glyphs are rendered the first time they are drawn and kept in a glyph cache, just like glyphs from the bitmap fonts. There are two kinds of FreeType font:
+
+- `draw::ft_font` renders glyphs with one bit per pixel, hinted for monochrome output. Its glyphs are held in a `draw::glyph_cache`, which can also hold glyphs from the bitmap fonts.
+- `draw::ft_gray_font` renders anti-aliased glyphs with eight bits of coverage per pixel. Its glyphs are held in a `draw::gray_glyph_cache` and can be drawn into RGBA and grayscale bitmaps.
+
+```cpp
+auto library = draw::ft_library::create();
+auto font = draw::ft_gray_font::create(*library, draw::dejavu_sans_ttf, /*id=*/0x10, /*pixel_height=*/16);
+std::vector<std::byte> cache_store(draw::gray_glyph_cache::get_size(*font));
+draw::gray_glyph_cache gc{*font, cache_store};
+// Red text over the existing contents of an RGBA bitmap: the transparent background leaves uncovered pixels alone.
+draw::draw_string(bitmap, gc, *font, u8"Hello", draw::point{.x = 0, .y = 0}, draw::rgba{0xFF, 0x00, 0x00},
+                  draw::rgba{0x00, 0x00, 0x00, 0x00});
+```
+
+Each font sharing a glyph cache needs its own ID. A `glyph_cache` can hold glyphs from both `ft_font` and the bitmap fonts if its slots are large enough for both: pass `std::max(draw::sans16.glyph_store_size(), font->glyph_store_size())` to `glyph_cache::get_size()` and to the `glyph_cache` constructor. Anti-aliased glyphs take eight times as much memory as one-bit glyphs, so a `gray_glyph_cache` needs a larger store.
+
+### FreeType on the Pico 2
+
+Only the parts of FreeType that the library needs are built, and glyphs are hinted by the font's own instructions rather than FreeType's auto-hinter, which needs far more stack. FreeType and the font add about 130 KiB of flash. Measured on a Pico 2 at its default clock speed with the included font at 16 pixels:
+
+| | Monochrome (`ft_font`) | Anti-aliased (`ft_gray_font`) |
+| --- | --- | --- |
+| Heap, per font | about 16 KiB | about 16 KiB |
+| Stack while rendering | 3.8 KiB | 3.2 KiB |
+| Glyph cache (16 slots) | 1.3 KiB | 8.5 KiB |
+| Time to render and draw a glyph | 1.5 ms | 1.3 ms |
+
+The times are for glyphs that are not already in the glyph cache, which FreeType must load, hint and render.
+
+The stack is more than the SDK's default `PICO_STACK_SIZE` (2 KiB) and, with the rest of a program's stack use, can be more than the 4 KiB scratch memory bank in which core 0's stack is placed. Core 0's stack can then grow into the other scratch bank, which is core 1's stack. So either draw FreeType text from a program that doesn't use core 1 (like the demo), or give core 0 a larger stack elsewhere in RAM.
+
 ## Raspberry Pi Pico 2 demo
 
-The [pico](pico/) directory contains a driver for 1.3" 240×240 ST7789 SPI displays and a demo program for the Raspberry Pi Pico 2. The demo draws some text, colour bars and a grey gradient, then bounces a ball across the screen at 60 frames per second while showing the frame rate.
+The [pico](pico/) directory contains a driver for 1.3" 240×240 ST7789 SPI displays and a demo program for the Raspberry Pi Pico 2. The demo draws some anti-aliased text in DejaVu Sans, colour bars and a grey gradient, then bounces a ball across the screen at 60 frames per second while showing the frame rate.
 
 ### What you need
 

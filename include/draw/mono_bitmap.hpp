@@ -52,7 +52,6 @@
 namespace draw {
 
 struct font;
-class glyph_cache;
 
 template <>
 struct basic_pen<bool> {
@@ -65,8 +64,6 @@ using mono_pen = basic_pen<bool>;
 
 template <>
 class basic_bitmap<bool> {
-  friend class glyph_cache;
-
 public:
   constexpr basic_bitmap() noexcept = default;
   constexpr basic_bitmap(std::span<std::byte> const& store, std::uint16_t const width,

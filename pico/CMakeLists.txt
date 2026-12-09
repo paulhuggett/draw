@@ -52,7 +52,14 @@ pico_sdk_init()
 set(DRAW_UNIT_TESTS No CACHE BOOL "Add unit tests?" FORCE)
 set(DRAW_HOSTED No CACHE BOOL "Is this a hosted environment?" FORCE)
 set(ICUBABY_UNIT_TESTS No CACHE BOOL "Disable icubaby unit tests" FORCE)
+# The demo draws its text in a TrueType font.
+set(DRAW_FREETYPE Yes CACHE BOOL "Render glyphs from embedded TrueType fonts using FreeType?" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/.." draw)
+if (NOT PICO_CXX_ENABLE_EXCEPTIONS)
+  # Like the rest of the program, compile the library without C++ exceptions. Otherwise, its noexcept functions which
+  # call C code (such as FreeType) pull in the exception-handling runtime.
+  target_compile_options(draw PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
+endif()
 
 # The display driver. Like the Pico SDK's own libraries, this is an INTERFACE library: its
 # sources are compiled as part of the executable that links to it.

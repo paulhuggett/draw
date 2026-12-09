@@ -58,6 +58,7 @@ option(DRAW_HOSTED "Is this a hosted environment?" ${default_hosted})
 option(DRAW_UNIT_TESTS "Add unit tests?" Yes)
 option(DRAW_FUZZ_TESTS "Use Google Fuzztest?" No)
 option(DRAW_WERROR "Compiler warnings are errors?" No)
+option(DRAW_FREETYPE "Render glyphs from embedded TrueType fonts using FreeType?" ${default_hosted})
 
 
 if (NOT Python_EXECUTABLE)
@@ -78,6 +79,42 @@ if(DRAW_FUZZ_TESTS)
   set(ICUBABY_UNIT_TESTS No CACHE BOOL "Disable icubaby unit tests")
 endif()
 FetchContent_MakeAvailable(icubaby)
+
+if (DRAW_FREETYPE)
+  # The fonts are embedded TrueType files, so none of FreeType's optional dependencies are needed.
+  set(FT_DISABLE_ZLIB Yes CACHE BOOL "Disable FreeType's use of zlib")
+  set(FT_DISABLE_BZIP2 Yes CACHE BOOL "Disable FreeType's use of bzip2")
+  set(FT_DISABLE_PNG Yes CACHE BOOL "Disable FreeType's use of libpng")
+  set(FT_DISABLE_HARFBUZZ Yes CACHE BOOL "Disable FreeType's use of HarfBuzz")
+  set(FT_DISABLE_BROTLI Yes CACHE BOOL "Disable FreeType's use of Brotli")
+  # The release is pinned because rendered glyphs (and hence the unit tests' expected bitmaps) can change from one
+  # FreeType release to the next.
+  FetchContent_Declare(
+    freetype
+    GIT_REPOSITORY https://gitlab.freedesktop.org/freetype/freetype.git
+    GIT_TAG VER-2-14-3
+    GIT_SHALLOW Yes
+    SYSTEM
+  )
+  if (NOT DRAW_HOSTED)
+    # Some embedded platforms, such as the Pico SDK's, set UNIX. FreeType's build would then use its POSIX file system
+    # code (which needs mmap()) rather than the portable implementation.
+    set(draw_saved_unix "${UNIX}")
+    set(UNIX No)
+  endif()
+  FetchContent_MakeAvailable(freetype)
+  if (NOT DRAW_HOSTED)
+    set(UNIX "${draw_saved_unix}")
+  endif()
+  # Build FreeType with only the modules and features that draw uses. The definitions are public so that every source
+  # which includes the FreeType headers sees the same configuration.
+  target_include_directories(freetype PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/freetype>")
+  target_compile_definitions(freetype
+    PUBLIC
+      "FT_CONFIG_MODULES_H=\"draw_ftmodule.h\""
+      "FT_CONFIG_OPTIONS_H=\"draw_ftoption.h\""
+  )
+endif()
 
 set(DRAW_PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 add_subdirectory(lib)

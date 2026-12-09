@@ -70,7 +70,8 @@ jobs:
       # that include them can be analyzed.
       - name: Generate font headers
         run: |
-          cmake --build "${BUILD_DIR}" --target lib/font/draw/sans16.hpp lib/font/draw/sans32.hpp
+          cmake --build "${BUILD_DIR}" --target lib/font/draw/sans16.hpp lib/font/draw/sans32.hpp \
+                                                lib/font/draw/dejavu_sans_ttf.hpp
 
       - name: Run clang-tidy
         run: |
