@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Paul Bowen-Huggett
+# SPDX-License-Identifier: MIT
+
 # If the compiler accepts the command-line flag given by the
 # 'flag' parameter, 'result' is set to flag otherwise to an
 # empty string.

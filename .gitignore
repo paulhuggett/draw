@@ -34,3 +34,7 @@
 
 # python
 __pycache__
+
+# Editors/IDEs
+.vscode
+.idea
