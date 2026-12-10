@@ -158,22 +158,62 @@ void expand_gray_row(std::span<std::uint8_t const> const src, std::span<Pixel> c
   });
 }
 
+/// Composites eight pixels of a monochrome bitmap row onto eight color pixels.
+///
+/// \tparam Pixel  The type of the destination pixels. It must provide a member function composite(rgba_premult const&)
+///   that returns the result of compositing the supplied color over the pixel.
+template <typename Pixel>
+class mono_byte_compositor {
+public:
+  /// \param foreground  The color composited for set source pixels.
+  /// \param background  The color composited for clear source pixels.
+  constexpr mono_byte_compositor(rgba_premult const& foreground, rgba_premult const& background) noexcept
+      : foreground_{foreground}, background_{background} {}
+
+  /// \param dest  The destination pixels.
+  /// \param bits  The source pixels. The most significant bit is the source pixel for dest[0].
+  void operator()(std::span<Pixel, 8> const dest, std::byte const bits) const noexcept {
+    for (auto bit = 0U; bit < dest.size(); ++bit) {
+      dest[bit] = dest[bit].composite(is_set(bits, bit) ? foreground_ : background_);
+    }
+  }
+
+private:
+  rgba_premult foreground_;
+  rgba_premult background_;
+};
+
 }  // end namespace scalar
 
 #if DRAW_NEON
 namespace neon {
 
-// The NEON code treats a row of pixels as a row of bytes in the order r, g, b, a.
+// The NEON code treats an rgba_premult pixel as four bytes in the order r, g, b, a, and an rgb565 pixel as its
+// packed 16-bit value.
 static_assert(sizeof(rgba_premult) == 4U && offsetof(rgba_premult, r) == 0U && offsetof(rgba_premult, g) == 1U &&
               offsetof(rgba_premult, b) == 2U && offsetof(rgba_premult, a) == 3U);
+static_assert(sizeof(rgb565) == 2U && std::is_standard_layout_v<rgb565>);
 
-/// Returns a pointer to the bytes of a pixel, so that a row of pixels can be loaded into and stored from NEON
-/// registers.
+/// True if there is NEON code for compositing onto pixels of type Pixel.
 ///
+/// \tparam Pixel  The type of the destination pixels.
+template <typename Pixel>
+inline constexpr bool has_kernels = std::is_same_v<Pixel, rgba_premult> || std::is_same_v<Pixel, rgb565>;
+
 /// \param p  A pointer to a pixel.
 /// \returns A pointer to the pixel's first byte: its red channel.
 [[nodiscard]] inline std::uint8_t* as_bytes(rgba_premult* const p) noexcept {
   return reinterpret_cast<std::uint8_t*>(p);
+}
+/// \param p  A pointer to a pixel.
+/// \returns A pointer to the pixel's first byte: its red channel.
+[[nodiscard]] inline std::uint8_t const* as_bytes(rgba_premult const* const p) noexcept {
+  return reinterpret_cast<std::uint8_t const*>(p);
+}
+/// \param p  A pointer to a pixel.
+/// \returns A pointer to the pixel's packed value.
+[[nodiscard]] inline std::uint16_t* as_u16(rgb565* const p) noexcept {
+  return reinterpret_cast<std::uint16_t*>(p);
 }
 
 /// Returns details::div255() of each element of x, narrowed to eight bits. vraddhn_u16(x, x >> 8) computes
@@ -195,6 +235,75 @@ static_assert(sizeof(rgba_premult) == 4U && offsetof(rgba_premult, r) == 0U && o
                      div255(vmull_u8(vget_high_u8(a), vget_high_u8(b))));
 }
 
+/// The channels of eight colors: val[0] holds their red channels, val[1] green, val[2] blue, and val[3] alpha.
+using color_planes = uint8x8x4_t;
+
+/// \param c  A color.
+/// \returns The channels of eight copies of the color.
+[[nodiscard]] inline color_planes splat(rgba_premult const& c) noexcept {
+  return {{vdup_n_u8(c.r), vdup_n_u8(c.g), vdup_n_u8(c.b), vdup_n_u8(c.a)}};
+}
+
+/// \param c  An opaque color.
+/// \returns Eight pixels of the color, as stored by store8().
+[[nodiscard]] inline color_planes solid8(std::type_identity<rgba_premult>, rgba_premult const& c) noexcept {
+  return splat(c);
+}
+/// \param c  An opaque color.
+/// \returns Eight pixels of the color, as stored by store8().
+[[nodiscard]] inline uint16x8_t solid8(std::type_identity<rgb565>, rgba_premult const& c) noexcept {
+  return vdupq_n_u16(rgb565{c}.value());
+}
+/// \param p  The first of eight pixels.
+/// \param pixels  The new values of the pixels.
+inline void store8(rgba_premult* const p, color_planes const& pixels) noexcept {
+  vst4_u8(as_bytes(p), pixels);
+}
+/// \param p  The first of eight pixels.
+/// \param pixels  The new values of the pixels.
+inline void store8(rgb565* const p, uint16x8_t const pixels) noexcept {
+  vst1q_u16(as_u16(p), pixels);
+}
+
+/// Composites eight colors over eight pixels: color i over p[i].
+///
+/// \param p  The first of the eight pixels.
+/// \param color  The colors.
+inline void composite8(rgba_premult* const p, color_planes const& color) noexcept {
+  auto const transmitted = vmvn_u8(color.val[3]);  // 0xFF - alpha
+  auto pixels = vld4_u8(as_bytes(p));
+  for (auto channel = 0U; channel < 4U; ++channel) {
+    pixels.val[channel] = vadd_u8(color.val[channel], div255(vmull_u8(pixels.val[channel], transmitted)));
+  }
+  vst4_u8(as_bytes(p), pixels);
+}
+
+/// Composites eight colors over eight pixels: color i over p[i]. The results are exactly those of rgb565::composite().
+///
+/// \param p  The first of the eight pixels.
+/// \param color  The colors.
+inline void composite8(rgb565* const p, color_planes const& color) noexcept {
+  auto const packed = vld1q_u16(as_u16(p));
+  // Widen the channels to eight bits by replicating their high bits in the low bits, as rgb565::red() does.
+  auto const red = vand_u8(vshrn_n_u16(packed, 8), vdup_n_u8(0xF8));
+  auto const green = vand_u8(vshrn_n_u16(packed, 3), vdup_n_u8(0xFC));
+  auto const blue = vshl_n_u8(vmovn_u16(packed), 3);
+  auto const transmitted = vmvn_u8(color.val[3]);  // 0xFF - alpha
+  auto const over = [transmitted](uint8x8_t const c, uint8x8_t const d) {
+    return vadd_u8(c, div255(vmull_u8(d, transmitted)));
+  };
+  // Narrow the channels, rounding to the nearest value, as the rgb565 constructor does.
+  auto const narrow = [](uint8x8_t const c, std::uint8_t const max) {
+    return vmovl_u8(div255(vmull_u8(c, vdup_n_u8(max))));
+  };
+  auto result = narrow(over(color.val[2], vsri_n_u8(blue, blue, 5)), 0x1F);
+  result = vsliq_n_u16(result, narrow(over(color.val[1], vsri_n_u8(green, green, 6)), 0x3F), 5);
+  result = vsliq_n_u16(result, narrow(over(color.val[0], vsri_n_u8(red, red, 5)), 0x1F), 11);
+  // A transparent color leaves the pixel unchanged.
+  auto const transparent = vreinterpretq_u16_s16(vmovl_s8(vreinterpret_s8_u8(vceq_u8(color.val[3], vdup_n_u8(0)))));
+  vst1q_u16(as_u16(p), vbslq_u16(transparent, packed, result));
+}
+
 /// Composites a repeating pattern of colors over a row of pixels: colors[i % 8] over dest[i].
 ///
 /// Each channel of a pixel is multiplied by the inverse alpha of the color composited over it, so there's no need
@@ -203,21 +312,14 @@ static_assert(sizeof(rgba_premult) == 4U && offsetof(rgba_premult, r) == 0U && o
 /// \param dest  The pixels over which the colors are composited.
 /// \param colors  The colors: colors[i % 8] is composited over dest[i].
 inline void composite_pattern_row(std::span<rgba_premult> const dest, color_pattern const& colors) noexcept {
-  // The bytes of the eight colors and, in the same positions, the inverse of each color's alpha.
-  std::array<std::uint8_t, 32> color_bytes{};
+  // The inverse of each color's alpha, in the positions of its channels.
   std::array<std::uint8_t, 32> inverse_bytes{};
   for (auto index = std::size_t{0}; index < colors.size(); ++index) {
-    auto const& c = colors[index];
-    auto const offset = index * 4U;
-    color_bytes[offset + 0U] = c.r;
-    color_bytes[offset + 1U] = c.g;
-    color_bytes[offset + 2U] = c.b;
-    color_bytes[offset + 3U] = c.a;
-    std::fill_n(inverse_bytes.begin() + static_cast<std::ptrdiff_t>(offset), 4U,
-                static_cast<std::uint8_t>(0xFFU - c.a));
+    std::fill_n(inverse_bytes.begin() + static_cast<std::ptrdiff_t>(index * 4U), 4U,
+                static_cast<std::uint8_t>(0xFFU - colors[index].a));
   }
-  auto const color0 = vld1q_u8(color_bytes.data());
-  auto const color1 = vld1q_u8(color_bytes.data() + 16);
+  auto const color0 = vld1q_u8(as_bytes(colors.data()));
+  auto const color1 = vld1q_u8(as_bytes(colors.data()) + 16);
   auto const inverse0 = vld1q_u8(inverse_bytes.data());
   auto const inverse1 = vld1q_u8(inverse_bytes.data() + 16);
 
@@ -233,32 +335,44 @@ inline void composite_pattern_row(std::span<rgba_premult> const dest, color_patt
   scalar::composite_pattern_row(dest.last(remaining), colors);
 }
 
+/// Composites a repeating pattern of colors over a row of pixels: colors[i % 8] over dest[i].
+///
+/// \param dest  The pixels over which the colors are composited.
+/// \param colors  The colors: colors[i % 8] is composited over dest[i].
+inline void composite_pattern_row(std::span<rgb565> const dest, color_pattern const& colors) noexcept {
+  auto const planes = vld4_u8(as_bytes(colors.data()));
+  auto* out = dest.data();
+  auto remaining = dest.size();
+  for (; remaining >= colors.size(); remaining -= colors.size(), out += colors.size()) {
+    composite8(out, planes);
+  }
+  scalar::composite_pattern_row(dest.last(remaining), colors);
+}
+
 /// Composites a row of a grayscale coverage bitmap onto a row of pixels. See details::expand_gray_row().
 ///
-/// Pixels are processed eight at a time with the channels separated by vld4/vst4: the color composited over each
-/// pixel is different so each channel must be multiplied by the alpha of the color in the same pixel.
-///
+/// \tparam Pixel  The type of the destination pixels: rgba_premult or rgb565.
 /// \param src  The source pixels: the opacity of the foreground color over the background color.
 /// \param dest  The destination pixels. Must be the same size as src.
 /// \param foreground  The color composited where the source is 0xFF.
 /// \param background  The color composited where the source is 0x00.
-inline void expand_gray_row(std::span<std::uint8_t const> const src, std::span<rgba_premult> const dest,
-                            rgba_premult const& foreground, rgba_premult const& background) noexcept {
+template <typename Pixel>
+void expand_gray_row(std::span<std::uint8_t const> const src, std::span<Pixel> const dest,
+                     rgba_premult const& foreground, rgba_premult const& background) noexcept {
   assert(src.size() == dest.size());
   // Blocks of pixels that are entirely uncovered with a transparent background (such as the space around a glyph),
   // or entirely covered with an opaque foreground (the interior of a glyph) need no arithmetic.
   auto const clear_background = background == rgba_premult{0, 0, 0, 0};
   auto const opaque_foreground = foreground.a == 0xFFU;
-  uint8x8x4_t const fg{
-      {vdup_n_u8(foreground.r), vdup_n_u8(foreground.g), vdup_n_u8(foreground.b), vdup_n_u8(foreground.a)}};
-  uint8x8x4_t const bg{
-      {vdup_n_u8(background.r), vdup_n_u8(background.g), vdup_n_u8(background.b), vdup_n_u8(background.a)}};
+  auto const opaque = solid8(std::type_identity<Pixel>{}, foreground);
+  auto const fg = splat(foreground);
+  auto const bg = splat(background);
   constexpr auto block = std::size_t{8};
 
   auto const* in = src.data();
-  auto* out = as_bytes(dest.data());
+  auto* out = dest.data();
   auto remaining = dest.size();
-  for (; remaining >= block; remaining -= block, in += block, out += block * 4U) {
+  for (; remaining >= block; remaining -= block, in += block, out += block) {
     // The coverage is checked in core registers: moving values from NEON registers to core registers stalls the
     // Cortex-A9's pipeline.
     std::uint64_t coverage = 0;
@@ -267,7 +381,7 @@ inline void expand_gray_row(std::span<std::uint8_t const> const src, std::span<r
       continue;
     }
     if (coverage == ~std::uint64_t{0} && opaque_foreground) {
-      vst4_u8(out, fg);
+      store8(out, opaque);
       continue;
     }
     // Mix the foreground and background colors: (foreground × alpha) + (background × (1 - alpha)).
@@ -276,22 +390,55 @@ inline void expand_gray_row(std::span<std::uint8_t const> const src, std::span<r
     auto const mix = [alpha, inverse](uint8x8_t const f, uint8x8_t const b) {
       return div255(vmlal_u8(vmull_u8(f, alpha), b, inverse));
     };
-    uint8x8x4_t const color{
-        {mix(fg.val[0], bg.val[0]), mix(fg.val[1], bg.val[1]), mix(fg.val[2], bg.val[2]), mix(fg.val[3], bg.val[3])}};
-    // Composite the mixed colors over the pixels.
-    auto const transmitted = vmvn_u8(color.val[3]);  // 0xFF - alpha of each mixed color
-    auto pixels = vld4_u8(out);
-    pixels.val[0] = vadd_u8(color.val[0], div255(vmull_u8(pixels.val[0], transmitted)));
-    pixels.val[1] = vadd_u8(color.val[1], div255(vmull_u8(pixels.val[1], transmitted)));
-    pixels.val[2] = vadd_u8(color.val[2], div255(vmull_u8(pixels.val[2], transmitted)));
-    pixels.val[3] = vadd_u8(color.val[3], div255(vmull_u8(pixels.val[3], transmitted)));
-    vst4_u8(out, pixels);
+    composite8(out, color_planes{{mix(fg.val[0], bg.val[0]), mix(fg.val[1], bg.val[1]), mix(fg.val[2], bg.val[2]),
+                                  mix(fg.val[3], bg.val[3])}});
   }
   auto const done = dest.size() - remaining;
   scalar::expand_gray_row(src.subspan(done), dest.subspan(done), foreground, background);
 }
 
+/// Composites eight pixels of a monochrome bitmap row onto eight color pixels.
+///
+/// \tparam Pixel  The type of the destination pixels: rgba_premult or rgb565.
+template <typename Pixel>
+class mono_byte_compositor {
+public:
+  /// \param foreground  The color composited for set source pixels.
+  /// \param background  The color composited for clear source pixels.
+  mono_byte_compositor(rgba_premult const& foreground, rgba_premult const& background) noexcept
+      : foreground_{splat(foreground)}, background_{splat(background)}, bit_{vcreate_u8(0x0102040810204080U)} {}
+
+  /// \param dest  The destination pixels.
+  /// \param bits  The source pixels. The most significant bit is the source pixel for dest[0].
+  void operator()(std::span<Pixel, 8> const dest, std::byte const bits) const noexcept {
+    // Each lane of the mask is all ones if its pixel is set.
+    auto const mask = vtst_u8(vdup_n_u8(std::to_integer<std::uint8_t>(bits)), bit_);
+    composite8(dest.data(), color_planes{{vbsl_u8(mask, foreground_.val[0], background_.val[0]),
+                                          vbsl_u8(mask, foreground_.val[1], background_.val[1]),
+                                          vbsl_u8(mask, foreground_.val[2], background_.val[2]),
+                                          vbsl_u8(mask, foreground_.val[3], background_.val[3])}});
+  }
+
+private:
+  color_planes foreground_;
+  color_planes background_;
+  /// The bit of a source byte that belongs to each pixel.
+  uint8x8_t bit_;
+};
+
 }  // end namespace neon
+#endif  // DRAW_NEON
+
+/// Composites eight pixels of a monochrome bitmap row onto eight color pixels.
+///
+/// \tparam Pixel  The type of the destination pixels.
+#if DRAW_NEON
+template <typename Pixel>
+using mono_byte_compositor = std::conditional_t<neon::has_kernels<Pixel>, neon::mono_byte_compositor<Pixel>,
+                                                scalar::mono_byte_compositor<Pixel>>;
+#else
+template <typename Pixel>
+using mono_byte_compositor = scalar::mono_byte_compositor<Pixel>;
 #endif  // DRAW_NEON
 
 /// Composites a repeating pattern of colors over a row of pixels: colors[i % 8] over dest[i].
@@ -303,7 +450,7 @@ inline void expand_gray_row(std::span<std::uint8_t const> const src, std::span<r
 template <typename Pixel>
 void composite_pattern_row(std::span<Pixel> const dest, color_pattern const& colors) noexcept {
 #if DRAW_NEON
-  if constexpr (std::is_same_v<Pixel, rgba_premult>) {
+  if constexpr (neon::has_kernels<Pixel>) {
     neon::composite_pattern_row(dest, colors);
     return;
   }
@@ -346,6 +493,7 @@ void expand_mono_row(std::span<std::byte const> const src_row, unsigned src_x, s
   auto const put = [&](std::size_t const index, bool const on) {
     dest[index] = dest[index].composite(on ? foreground : background);
   };
+  mono_byte_compositor<Pixel> const composite_byte{foreground, background};
 
   auto const size = dest.size();
   auto index = std::size_t{0};
@@ -366,9 +514,7 @@ void expand_mono_row(std::span<std::byte const> const src_row, unsigned src_x, s
       index += run;
       src_x += run;
     } else {
-      for (auto bit = 0U; bit < 8U; ++bit) {
-        put(index + bit, is_set(bits, bit));
-      }
+      composite_byte(dest.subspan(index).template first<8U>(), bits);
       index += 8U;
       src_x += 8U;
     }
@@ -391,7 +537,7 @@ template <typename Pixel>
 void expand_gray_row(std::span<std::uint8_t const> const src, std::span<Pixel> const dest,
                      rgba_premult const& foreground, rgba_premult const& background) noexcept {
 #if DRAW_NEON
-  if constexpr (std::is_same_v<Pixel, rgba_premult>) {
+  if constexpr (neon::has_kernels<Pixel>) {
     neon::expand_gray_row(src, dest, foreground, background);
     return;
   }

@@ -93,12 +93,13 @@ public:
   ///
   /// \returns A random color.
   rgba_premult color() {
-    switch (this->below(6)) {
+    switch (this->below(7)) {
     case 0: return {0, 0, 0, 0};                                                                 // Transparent
     case 1: return {this->uint8(), this->uint8(), this->uint8(), 0xFF};                          // Opaque
     case 2: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), 1}};     // Almost transparent
     case 3: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), 0xFE}};  // Almost opaque
     case 4: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), this->uint8()}};
+    case 5: return {this->uint8(), this->uint8(), this->uint8(), 0};  // Transparent but additive
     default: return {this->uint8(), this->uint8(), this->uint8(), this->uint8()};
     }
   }
