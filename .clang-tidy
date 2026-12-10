@@ -1,19 +1,47 @@
 # SPDX-FileCopyrightText: "2025 Paul Bowen-Huggett"
 # SPDX-License-Identifier: CC0-1.0
 ---
+# Notes on the disabled checks:
+# - Aliases that report the same diagnostic twice are disabled in favor of the check they alias:
+#     cppcoreguidelines-avoid-c-arrays, hicpp-avoid-c-arrays -> modernize-avoid-c-arrays
+#     cppcoreguidelines-narrowing-conversions -> bugprone-narrowing-conversions
+#     hicpp-member-init -> cppcoreguidelines-pro-type-member-init
+#     hicpp-move-const-arg -> performance-move-const-arg
+#     hicpp-special-member-functions -> cppcoreguidelines-special-member-functions
+#     hicpp-use-emplace -> modernize-use-emplace
+#     hicpp-vararg -> cppcoreguidelines-pro-type-vararg
+#     llvm-qualified-auto -> readability-qualified-auto
+# - cppcoreguidelines-pro-bounds-constant-array-index: the bitmap and cache hot paths index arrays with
+#   computed values whose bounds are checked by assertions. The alternatives (at() or gsl::at()) add a
+#   run-time check to every pixel.
+# - google-build-using-namespace: the library uses "using namespace draw::literals" in function and
+#   file scope just as the std literal namespaces (which the check already exempts) are used.
+# - google-readability-todo: this project does not follow the Google TODO(username) convention.
 Checks:            |-
   *,
   -altera-*,
   -cert-dcl21-cpp,
+  -cppcoreguidelines-avoid-c-arrays,
   -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-pro-bounds-pointer-arithmetic
+  -cppcoreguidelines-narrowing-conversions,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   -fuchsia-*,
+  -google-build-using-namespace,
+  -google-readability-todo,
+  -hicpp-avoid-c-arrays,
+  -hicpp-member-init,
+  -hicpp-move-const-arg,
+  -hicpp-special-member-functions,
+  -hicpp-use-emplace,
+  -hicpp-vararg,
   -llvm-header-guard,
   -llvm-prefer-static-over-anonymous-namespace,
+  -llvm-qualified-auto,
   -llvmlibc-*,
   -modernize-use-trailing-return-type,
+  -readability-identifier-length,
   -readability-magic-numbers
-  -readability-identifier-length
 
 WarningsAsErrors:  ''
 HeaderFilterRegex: ''
@@ -25,5 +53,8 @@ CheckOptions:
   - key:   readability-magic-numbers.IgnorePowersOf2IntegerValues
     value: true
   - key:   hicpp-signed-bitwise.IgnorePositiveIntegerLiterals
+    value: true
+  # Plain value types (point, rect, rgba, copy_region, ...) intentionally expose all of their members.
+  - key:   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
     value: true
 ...
