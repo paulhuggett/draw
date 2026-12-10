@@ -59,6 +59,9 @@ namespace {
 
 /// Rounds a 26.6 fixed-point value down to a whole number of pixels.
 [[nodiscard]] constexpr FT_Pos floor_26_6(FT_Pos const v) noexcept {
+  // Masking off the six fraction bits rounds toward negative infinity, including for negative values, because C++20
+  // guarantees a two's complement representation. This is FreeType's own FT_PIX_FLOOR().
+  // NOLINTNEXTLINE(hicpp-signed-bitwise)
   return v & ~FT_Pos{63};
 }
 /// Rounds a 26.6 fixed-point value up to a whole number of pixels.
@@ -89,7 +92,7 @@ struct traits<bool> {
   /// Hints for monochrome output.
   static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_MONO | FT_LOAD_NO_BITMAP;
   static constexpr unsigned char pixel_mode = FT_PIXEL_MODE_MONO;
-  static constexpr unsigned short num_grays = 2;
+  static constexpr decltype(FT_Bitmap::num_grays) num_grays = 2;
   [[nodiscard]] static constexpr std::span<std::byte> pixels(std::span<std::byte> const store) noexcept {
     return store;
   }
@@ -102,7 +105,7 @@ struct traits<std::uint8_t> {
   /// draw_ftmodule.h), so FT_LOAD_NO_AUTOHINT just makes the choice explicit.
   static constexpr FT_Int32 load_flags = FT_LOAD_TARGET_NORMAL | FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_BITMAP;
   static constexpr unsigned char pixel_mode = FT_PIXEL_MODE_GRAY;
-  static constexpr unsigned short num_grays = 256;
+  static constexpr decltype(FT_Bitmap::num_grays) num_grays = 256;
   [[nodiscard]] static std::span<std::uint8_t> pixels(std::span<std::byte> const store) noexcept {
     // std::byte and std::uint8_t (unsigned char) may alias one another.
     return {reinterpret_cast<std::uint8_t*>(store.data()), store.size()};

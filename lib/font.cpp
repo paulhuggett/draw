@@ -55,7 +55,7 @@ namespace {
 /// \param y  The row of the pixel.
 [[nodiscard]] bool is_pixel_set(draw::trivial_span<std::byte const> const& bitmaps, unsigned const height,
                                 unsigned const x, std::size_t const y) {
-  auto const src_index = (x * height) + (y / 8U);
+  auto const src_index = (static_cast<std::size_t>(x) * height) + (y / 8U);
   assert(src_index < bitmaps.size() && "The source byte is not within the bitmap");
   return (bitmaps[src_index] & (std::byte{1U} << (y % 8U))) != std::byte{0U};
 }

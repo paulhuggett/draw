@@ -47,6 +47,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <numeric>
 
 #if defined(__ARM_NEON) && __ARM_NEON
@@ -62,14 +63,30 @@ namespace details {
 
 template <typename T>
 struct aligned_storage {
+  /// The address at which a T may be constructed. Use reference() to access a T that has been constructed.
+  [[nodiscard]] T* address() noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<T*>(&v[0]);
+  }
+
+  // The reference() functions must only be called once a T has been constructed: std::launder requires that an
+  // object lives at the address.
 #if defined(__cpp_explicit_this_parameter) && __cpp_explicit_this_parameter >= 202110L
-  [[nodiscard]] constexpr auto& reference(this auto& self) noexcept {
-    using result_type = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>, T const, T>;
-    return *std::bit_cast<result_type*>(&self.v[0]);
+  template <typename Self>
+  [[nodiscard]] auto& reference(this Self& self) noexcept {
+    using result_type = std::conditional_t<std::is_const_v<Self>, T const, T>;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return *std::launder(reinterpret_cast<result_type*>(&self.v[0]));
   }
 #else
-  [[nodiscard]] constexpr T& reference() noexcept { return *std::bit_cast<T*>(&v[0]); }
-  [[nodiscard]] constexpr T const& reference() const noexcept { return *std::bit_cast<T const*>(&v[0]); }
+  [[nodiscard]] T& reference() noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return *std::launder(reinterpret_cast<T*>(&v[0]));
+  }
+  [[nodiscard]] T const& reference() const noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return *std::launder(reinterpret_cast<T const*>(&v[0]));
+  }
 #endif  // __cpp_explicit_this_parameter
   // NOLINTNEXTLINE(hicpp-avoid-c-arrays,cppcoreguidelines-avoid-c-arrays,misc-non-private-member-variables-in-classes)
   alignas(T) std::byte v[sizeof(T)];
@@ -123,7 +140,8 @@ public:
   using value_type = uinteger<(sizeof(Key) * CHAR_BIT) - SetBits + 1>::type;
 
   constexpr tagged_key() noexcept = default;
-  constexpr explicit tagged_key(Key key) noexcept : v_{static_cast<value_type>(1 | (key >> (SetBits - 1)))} {}
+  constexpr explicit tagged_key(Key key) noexcept
+      : v_{static_cast<value_type>(1U | static_cast<Key>(key >> (SetBits - 1)))} {}
   friend constexpr bool operator==(tagged_key const&, tagged_key const&) noexcept = default;
   [[nodiscard]] constexpr bool valid() const noexcept { return static_cast<bool>(v_ & 1); }
 #if defined(__cpp_explicit_this_parameter) && __cpp_explicit_this_parameter >= 202110L
@@ -242,15 +260,17 @@ public:
     // Find the array member that is to be re-used by traversing the tree.
     std::size_t const victim = plru_.oldest();
     // The key was not found: call miss() to populate it.
-    auto& result = values_[victim].reference();
+    MappedType* result = nullptr;
     if (keys_[victim].valid()) {
-      result = miss(key, index + victim);
+      result = &values_[victim].reference();
+      *result = miss(key, index + victim);
     } else {
-      std::construct_at(&result, miss(key, index + victim));
+      // The slot is empty: construct the value in place.
+      result = std::construct_at(values_[victim].address(), miss(key, index + victim));
     }
     keys_[victim] = std::move(tag);
     plru_.touch(victim);
-    return result;
+    return *result;
   }
 
   [[nodiscard]] constexpr bool contains(Key key) const noexcept { return find_matching(tagged_key_type{key}) < Ways; }

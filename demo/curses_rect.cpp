@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // POSIX
@@ -80,9 +81,9 @@ public:
 
     this->start_frame();
     auto const store_it = std::begin(bmp.store());
-    for (auto yb = static_cast<unsigned>(update.top); yb <= static_cast<unsigned>(update.bottom); ++yb) {
+    for (auto yb = static_cast<unsigned>(update.top); std::cmp_less_equal(yb, update.bottom); ++yb) {
       auto const yoffset = yb * bmp.stride();
-      for (auto xb = static_cast<unsigned>(update.left); xb <= static_cast<unsigned>(update.right); ++xb) {
+      for (auto xb = static_cast<unsigned>(update.left); std::cmp_less_equal(xb, update.right); ++xb) {
         auto const offset = yoffset + xb / 8U;
         assert(offset < bmp.store().size());
         auto const d = *(store_it + offset);
@@ -191,6 +192,8 @@ struct options {
 
   options(int argc, char* argv[]) {
     int ch = 0;
+    // The demo is single-threaded, so getopt()'s global state is not a concern.
+    // NOLINTNEXTLINE(concurrency-mt-unsafe)
     while ((ch = getopt(argc, argv, "d:jw:h:f:x:y:")) != -1) {
       switch (ch) {
       case 'd': delay = std::chrono::milliseconds{intarg(optarg)}; break;
@@ -200,6 +203,7 @@ struct options {
       case 'h': box.y = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
       case 'x': vector.x = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
       case 'y': vector.y = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
+      // NOLINTNEXTLINE(concurrency-mt-unsafe): the demo is single-threaded.
       default: usage(argv[0]); std::exit(EXIT_FAILURE);
       }
     }

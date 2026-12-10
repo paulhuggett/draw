@@ -44,6 +44,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <type_traits>
 #include <utility>
 
@@ -152,12 +153,12 @@ class iumap {
     constexpr member() noexcept = default;
     member(member const& other) noexcept(std::is_nothrow_copy_constructible_v<value_type>) : state{other.state} {
       if (state == state::occupied) {
-        std::construct_at(this->pointer(), *other.pointer());
+        std::construct_at(this->address(), *other.pointer());
       }
     }
     member(member&& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) : state{other.state} {
       if (state == state::occupied) {
-        std::construct_at(this->pointer(), std::move(*other.pointer()));
+        std::construct_at(this->address(), std::move(*other.pointer()));
       }
     }
     ~member() noexcept { this->destroy(); }
@@ -168,7 +169,7 @@ class iumap {
       }
       this->destroy();
       if (other.state == state::occupied) {
-        std::construct_at(this->pointer(), other.reference());
+        std::construct_at(this->address(), other.reference());
       }
       state = other.state;
       return *this;
@@ -179,7 +180,7 @@ class iumap {
       }
       this->destroy();
       if (other.state == state::occupied) {
-        std::construct_at(this->pointer(), std::move(other.reference()));
+        std::construct_at(this->address(), std::move(other.reference()));
       }
       state = other.state;
       return *this;
@@ -188,7 +189,7 @@ class iumap {
     template <typename... Args>
     constexpr void construct(Args&&... args) noexcept {
       this->destroy();
-      std::construct_at(this->pointer(), std::forward<Args>(args)...);
+      std::construct_at(this->address(), std::forward<Args>(args)...);
       state = state::occupied;
     }
 
@@ -199,16 +200,31 @@ class iumap {
       state = state::unused;
     }
 
+    /// The address at which a value may be constructed. Use pointer() to access a value that has been constructed.
+    [[nodiscard]] auto* address() noexcept {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      return reinterpret_cast<value_type*>(&storage[0]);
+    }
+
+    // The pointer() functions must only be called when state is occupied: std::launder requires that a value lives
+    // at the address.
 #if defined(__cpp_explicit_this_parameter) && __cpp_explicit_this_parameter >= 202110L
-    [[nodiscard]] auto* pointer(this auto& self) noexcept {
-      using result_type =
-          std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>, value_type const, value_type>;
-      return std::bit_cast<result_type*>(&self.storage[0]);
+    template <typename Self>
+    [[nodiscard]] auto* pointer(this Self& self) noexcept {
+      using result_type = std::conditional_t<std::is_const_v<Self>, value_type const, value_type>;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      return std::launder(reinterpret_cast<result_type*>(&self.storage[0]));
     }
     [[nodiscard]] auto& reference(this auto& self) noexcept { return *self.pointer(); }
 #else
-    [[nodiscard]] auto* pointer() noexcept { return std::bit_cast<value_type*>(&storage[0]); }
-    [[nodiscard]] auto const* pointer() const noexcept { return std::bit_cast<value_type const*>(&storage[0]); }
+    [[nodiscard]] auto* pointer() noexcept {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      return std::launder(reinterpret_cast<value_type*>(&storage[0]));
+    }
+    [[nodiscard]] auto const* pointer() const noexcept {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      return std::launder(reinterpret_cast<value_type const*>(&storage[0]));
+    }
     [[nodiscard]] auto& reference() noexcept { return *this->pointer(); }
     [[nodiscard]] auto const& reference() const noexcept { return *this->pointer(); }
 #endif

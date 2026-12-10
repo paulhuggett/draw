@@ -48,6 +48,8 @@ using draw::mono_bitmap;
 using draw::point;
 using draw::rect;
 
+// An exception escaping from main() terminates the demo, which is acceptable here.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main() {
   using namespace std::chrono_literals;
 

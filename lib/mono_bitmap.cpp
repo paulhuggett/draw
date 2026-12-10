@@ -234,8 +234,8 @@ void basic_bitmap<bool>::dump(std::FILE* const stream) const {
 
 void basic_bitmap<bool>::copy(basic_bitmap<bool> const& source, point const dest_pos, transfer_mode const mode) {
   // An initial gross clipping check.
-  if ((dest_pos.x >= static_cast<int>(width_)) || (dest_pos.x + static_cast<int>(source.width()) < 0) ||
-      (dest_pos.y >= static_cast<int>(height_)) || (dest_pos.y + static_cast<int>(source.height()) < 0)) {
+  if (std::cmp_greater_equal(dest_pos.x, width_) || (dest_pos.x + static_cast<int>(source.width()) < 0) ||
+      std::cmp_greater_equal(dest_pos.y, height_) || (dest_pos.y + static_cast<int>(source.height()) < 0)) {
     return;
   }
 
@@ -344,7 +344,7 @@ void basic_bitmap<bool>::line_vertical(unsigned const x, unsigned y0, unsigned y
 void basic_bitmap<bool>::line(point p0, point p1, mono_pen const& pen) noexcept {
   using namespace draw::literals;
   if (p0.y == p1.y) {
-    if (p0.y >= 0 && p0.y < height_) {
+    if (p0.y >= 0 && std::cmp_less(p0.y, height_)) {
       this->line_horizontal(static_cast<std::uint16_t>(std::max(p0.x, coordinate{0})),
                             static_cast<std::uint16_t>(std::max(p1.x, coordinate{0})), static_cast<std::uint16_t>(p0.y),
                             pen);
@@ -352,7 +352,7 @@ void basic_bitmap<bool>::line(point p0, point p1, mono_pen const& pen) noexcept 
     return;
   }
   if (p0.x == p1.x) {
-    if (p0.x >= 0 && p0.x < width_) {
+    if (p0.x >= 0 && std::cmp_less(p0.x, width_)) {
       this->line_vertical(static_cast<unsigned>(p0.x), static_cast<unsigned>(std::max(p0.y, coordinate{0})),
                           static_cast<unsigned>(std::max(p1.y, coordinate{0})), pen);
     }
@@ -373,7 +373,7 @@ void basic_bitmap<bool>::line(point p0, point p1, mono_pen const& pen) noexcept 
         break;
       }
       err += dy;
-      p0.x += sx;
+      p0.x = static_cast<coordinate>(p0.x + sx);
     }
 
     if (e2 <= dx) {
@@ -381,7 +381,7 @@ void basic_bitmap<bool>::line(point p0, point p1, mono_pen const& pen) noexcept 
         break;
       }
       err += dx;
-      p0.y += sy;
+      p0.y = static_cast<coordinate>(p0.y + sy);
     }
   }
 }

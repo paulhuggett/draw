@@ -187,7 +187,7 @@ TEST(GrayBitmap, LineHorizontalPatternUnaligned) {
   auto [store, bmp] = create_gray_bitmap_and_store(width, 2U);
   bmp.line({.x = 3, .y = 1}, {.x = 22, .y = 1}, gray_pen);
 
-  std::vector<std::uint8_t> expected(2U * width, o);
+  std::vector<std::uint8_t> expected(std::size_t{2} * width, o);
   for (auto x = 3U; x <= 22U; ++x) {
     expected[width + x] = gray_at(x, 1U);
   }
@@ -593,7 +593,7 @@ std::vector<std::uint8_t> expected_from_mono(draw::mono_bitmap const& mono, int 
   for (auto y = 0U; y < mono.height(); ++y) {
     for (auto x = 0U; x < width; ++x) {
       auto const sx = static_cast<int>(x) + src_x0;
-      if (sx < 0 || sx >= mono.width()) {
+      if (sx < 0 || std::cmp_greater_equal(sx, mono.width())) {
         result.push_back(untouched);
         continue;
       }

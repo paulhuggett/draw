@@ -154,7 +154,7 @@ void basic_bitmap<rgba>::line(point p0, point p1, rgba_pen const& pen) noexcept 
   if (p0.y == p1.y) {
     // Skip the line if it lies entirely above, below, or to the left of the bitmap. (Clamping both ends to zero
     // would otherwise turn a line that is wholly off the left edge into a single pixel at x=0.)
-    if (p0.y >= 0 && p0.y < height_ && std::max(p0.x, p1.x) >= 0) {
+    if (p0.y >= 0 && std::cmp_less(p0.y, height_) && std::max(p0.x, p1.x) >= 0) {
       this->line_horizontal(static_cast<std::uint16_t>(std::max(p0.x, coordinate{0})),
                             static_cast<std::uint16_t>(std::max(p1.x, coordinate{0})), static_cast<std::uint16_t>(p0.y),
                             pen_pm);
@@ -162,7 +162,7 @@ void basic_bitmap<rgba>::line(point p0, point p1, rgba_pen const& pen) noexcept 
     return;
   }
   if (p0.x == p1.x) {
-    if (p0.x >= 0 && p0.x < width_ && std::max(p0.y, p1.y) >= 0) {
+    if (p0.x >= 0 && std::cmp_less(p0.x, width_) && std::max(p0.y, p1.y) >= 0) {
       this->line_vertical(static_cast<unsigned>(p0.x), static_cast<unsigned>(std::max(p0.y, coordinate{0})),
                           static_cast<unsigned>(std::max(p1.y, coordinate{0})), pen_pm);
     }
