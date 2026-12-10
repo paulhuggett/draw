@@ -1,0 +1,53 @@
+name: Cortex-A9
+
+# Cross-compiles the draw library and its unit tests for 32-bit ARM Linux on a
+# Cortex-A9 (as in the Zynq-7000 series) and runs the tests under QEMU's
+# user-mode emulator.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build and test for Cortex-A9
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_DIR: build_a9
+      BUILD_TYPE: Release
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3 g++-arm-linux-gnueabihf qemu-user
+
+      - name: Configure
+        run: |
+          arm-linux-gnueabihf-g++ --version
+          qemu-arm --version
+          cmake -S . -B "${BUILD_DIR}" -G Ninja \
+                -D CMAKE_TOOLCHAIN_FILE=cmake/arm-cortex-a9-linux.cmake \
+                -D CMAKE_BUILD_TYPE="${BUILD_TYPE}"
+
+      - name: Build
+        run: cmake --build "${BUILD_DIR}"
+
+      - name: Test
+        run: ctest --test-dir "${BUILD_DIR}" --output-on-failure
