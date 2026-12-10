@@ -209,9 +209,9 @@ class iumap {
     // The pointer() functions must only be called when state is occupied: std::launder requires that a value lives
     // at the address.
 #if defined(__cpp_explicit_this_parameter) && __cpp_explicit_this_parameter >= 202110L
-    [[nodiscard]] auto* pointer(this auto& self) noexcept {
-      using result_type =
-          std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>, value_type const, value_type>;
+    template <typename Self>
+    [[nodiscard]] auto* pointer(this Self& self) noexcept {
+      using result_type = std::conditional_t<std::is_const_v<Self>, value_type const, value_type>;
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
       return std::launder(reinterpret_cast<result_type*>(&self.storage[0]));
     }

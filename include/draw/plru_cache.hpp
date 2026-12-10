@@ -72,8 +72,9 @@ struct aligned_storage {
   // The reference() functions must only be called once a T has been constructed: std::launder requires that an
   // object lives at the address.
 #if defined(__cpp_explicit_this_parameter) && __cpp_explicit_this_parameter >= 202110L
-  [[nodiscard]] auto& reference(this auto& self) noexcept {
-    using result_type = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>, T const, T>;
+  template <typename Self>
+  [[nodiscard]] auto& reference(this Self& self) noexcept {
+    using result_type = std::conditional_t<std::is_const_v<Self>, T const, T>;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     return *std::launder(reinterpret_cast<result_type*>(&self.v[0]));
   }
