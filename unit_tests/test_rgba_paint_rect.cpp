@@ -33,6 +33,7 @@
 #include "draw/rgba_bitmap.hpp"
 
 // Standard library
+#include <cstddef>
 #include <functional>
 #include <vector>
 
@@ -130,6 +131,16 @@ TEST(RGBAPattern, PaintRectLightGrayMatchesMono) {
   constexpr auto r = draw::rect{.top = 1, .left = 1, .bottom = 9, .right = 11};
   check_rgba_pattern_matches_mono(
       13U, 11U, draw::light_gray, [&r](draw::mono_bitmap& bm, draw::mono_pen const& pen) { bm.paint_rect(r, pen); },
+      [&r](draw::rgba_bitmap& bm, rgba_pen const& pen) { bm.paint_rect(r, pen); });
+}
+
+TEST(RGBAPattern, PaintRectStripesMatchesMono) {
+  // Rows of the pattern that are entirely set or entirely clear are drawn with a single color.
+  constexpr auto stripes = draw::pattern{std::byte{0xFF}, std::byte{0x00}, std::byte{0xAA}, std::byte{0x00},
+                                         std::byte{0xFF}, std::byte{0x55}, std::byte{0x00}, std::byte{0xFF}};
+  constexpr auto r = draw::rect{.top = 0, .left = 1, .bottom = 9, .right = 11};
+  check_rgba_pattern_matches_mono(
+      13U, 10U, stripes, [&r](draw::mono_bitmap& bm, draw::mono_pen const& pen) { bm.paint_rect(r, pen); },
       [&r](draw::rgba_bitmap& bm, rgba_pen const& pen) { bm.paint_rect(r, pen); });
 }
 

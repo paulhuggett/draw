@@ -48,9 +48,12 @@
 
 namespace draw {
 
+using details::composite_pattern_row;
+using details::composite_row;
 using details::expand_gray_row;
 using details::expand_mono_row;
 using details::is_set;
+using details::pattern_colors;
 
 void basic_bitmap<rgba>::copy(basic_bitmap<bool> const& source, point const dest_pos, rgba const& foreground,
                               rgba const& background) noexcept {
@@ -91,7 +94,6 @@ void basic_bitmap<rgba>::copy(basic_bitmap<std::uint8_t> const& source, point co
 
 void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned const y,
                                          rgba_premult_pen const& pen) noexcept {
-  using namespace draw::literals;
   if (x0 > x1) {
     std::swap(x0, x1);  // Ensure that we always go from lower to higher addresses.
   }
@@ -101,21 +103,17 @@ void basic_bitmap<rgba>::line_horizontal(unsigned x0, unsigned x1, unsigned cons
   }
   // Clamp x1 to the bitmap's right edge.
   x1 = std::min(x1, width_ - 1U);
-  auto it = store_.begin();
-  std::advance(it, (y * stride_) + x0);
-  assert(it < store_.end() && "iterator is not within the bitmap");
-
   this->mark_dirty({.top = static_cast<coordinate>(y),
                     .left = static_cast<coordinate>(x0),
                     .bottom = static_cast<coordinate>(y),
                     .right = static_cast<coordinate>(x1)});
 
-  auto const pattern = pen.pat[y % 8];
-  for (auto x = x0; x <= x1; ++x, ++it) {
-    assert(it < store_.end() && "iterator is not within the bitmap");
-    auto const mask = std::byte{0x80U} >> (x % 8U);
-    auto const& color = (pattern & mask) != std::byte{0} ? pen.foreground : pen.background;
-    *it = it->composite(color);
+  auto const row = store_.subspan((std::size_t{y} * stride_) + x0, x1 - x0 + 1U);
+  // A solid pattern (the common case) composites a single color, which is a simple fill when the color is opaque.
+  switch (auto const pattern = pen.pat[y % 8]; pattern) {
+  case std::byte{0xFF}: composite_row(row, pen.foreground); break;
+  case std::byte{0x00}: composite_row(row, pen.background); break;
+  default: composite_pattern_row(row, pattern_colors(pattern, x0, pen.foreground, pen.background)); break;
   }
 }
 

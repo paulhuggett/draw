@@ -311,7 +311,11 @@ TEST(Rgb565Bitmap, PaintRect) {
 }
 
 TEST(Rgb565Bitmap, PaintRectMatchesRgba) {
-  for (auto const& pen : {red_blue_pen, rgba_pen{.pat = draw::light_gray, .foreground = half_red, .background = blue}}) {
+  // Rows of the stripes pattern that are entirely set or entirely clear are drawn with a single color.
+  constexpr auto stripes = draw::pattern{std::byte{0xFF}, std::byte{0x00}, std::byte{0xAA}, std::byte{0x00},
+                                         std::byte{0xFF}, std::byte{0x55}, std::byte{0x00}, std::byte{0xFF}};
+  for (auto const& pen : {red_blue_pen, rgba_pen{.pat = draw::light_gray, .foreground = half_red, .background = blue},
+                          rgba_pen{.pat = stripes, .foreground = half_red, .background = blue}}) {
     check_matches_rgba(9U, 6U, [&pen](auto& bm) { bm.paint_rect({.top = 1, .left = 2, .bottom = 4, .right = 8}, pen); });
   }
 }

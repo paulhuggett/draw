@@ -52,7 +52,7 @@ if(DRAW_FUZZ_TESTS)
     target_compile_features(${target} PUBLIC cxx_std_23)
   endforeach()
 
-elseif(DRAW_FUZZ_TESTS)
+else()
 
   # Tell gtest to link against the "Multi-threaded Debug DLL runtime library"
   # on Windows.
@@ -89,6 +89,7 @@ target_sources(draw-unit-tests
   PRIVATE
     create_bitmap.cpp create_bitmap.hpp
     rect.hpp
+    test_composite_rows.cpp
     test_copy.cpp
     test_draw_char.cpp
     test_font.cpp
@@ -123,6 +124,8 @@ endif()
 
 
 target_link_libraries(draw-unit-tests PRIVATE draw)
+# Some tests exercise the library's internal headers.
+target_include_directories(draw-unit-tests PRIVATE "${DRAW_PROJECT_ROOT}/lib")
 if (DRAW_FUZZ_TESTS)
   target_link_libraries(draw-unit-tests PRIVATE gtest gmock)
   link_fuzztest(draw-unit-tests)
