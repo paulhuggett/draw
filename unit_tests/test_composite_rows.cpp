@@ -81,8 +81,8 @@ constexpr auto max_length = std::size_t{70};
 /// A source of random values for the tests. It is seeded with a constant so that every run tests the same values.
 class random_source {
 public:
-  /// \returns A random byte.
-  std::uint8_t byte() { return static_cast<std::uint8_t>(bytes_(generator_)); }
+  /// \returns A random value in the range [0, 0xFF].
+  std::uint8_t uint8() { return static_cast<std::uint8_t>(bytes_(generator_)); }
   /// \param n  The number of possible values. Must be greater than 0.
   /// \returns A random value in the range [0, n).
   std::size_t below(std::size_t const n) { return std::uniform_int_distribution<std::size_t>{0, n - 1U}(generator_); }
@@ -94,12 +94,12 @@ public:
   /// \returns A random color.
   rgba_premult color() {
     switch (this->below(6)) {
-    case 0: return {0, 0, 0, 0};                                                              // Transparent
-    case 1: return {this->byte(), this->byte(), this->byte(), 0xFF};                          // Opaque
-    case 2: return rgba_premult{draw::rgba{this->byte(), this->byte(), this->byte(), 1}};     // Almost transparent
-    case 3: return rgba_premult{draw::rgba{this->byte(), this->byte(), this->byte(), 0xFE}};  // Almost opaque
-    case 4: return rgba_premult{draw::rgba{this->byte(), this->byte(), this->byte(), this->byte()}};
-    default: return {this->byte(), this->byte(), this->byte(), this->byte()};
+    case 0: return {0, 0, 0, 0};                                                                 // Transparent
+    case 1: return {this->uint8(), this->uint8(), this->uint8(), 0xFF};                          // Opaque
+    case 2: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), 1}};     // Almost transparent
+    case 3: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), 0xFE}};  // Almost opaque
+    case 4: return rgba_premult{draw::rgba{this->uint8(), this->uint8(), this->uint8(), this->uint8()}};
+    default: return {this->uint8(), this->uint8(), this->uint8(), this->uint8()};
     }
   }
 
@@ -121,7 +121,7 @@ public:
     case 0: return 0x00;
     case 1: return 0xFF;
     case 2: return this->below(2) == 0 ? 0x00 : 0xFF;
-    default: return this->byte();
+    default: return this->uint8();
     }
   }
 
@@ -132,11 +132,11 @@ private:
 
 template <>
 rgba_premult random_source::pixel<rgba_premult>() {
-  return {this->byte(), this->byte(), this->byte(), this->byte()};
+  return {this->uint8(), this->uint8(), this->uint8(), this->uint8()};
 }
 template <>
 rgb565 random_source::pixel<rgb565>() {
-  return rgb565{static_cast<std::uint16_t>((this->byte() << 8U) | this->byte())};
+  return rgb565{static_cast<std::uint16_t>(this->below(0x10000U))};
 }
 
 /// Returns a row of random pixels with the guard pixels on either side.
