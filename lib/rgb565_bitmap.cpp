@@ -46,9 +46,12 @@
 
 namespace draw {
 
+using details::composite_pattern_row;
+using details::composite_row;
 using details::expand_gray_row;
 using details::expand_mono_row;
 using details::is_set;
+using details::pattern_colors;
 
 void basic_bitmap<rgb565>::copy(basic_bitmap<bool> const& source, point const dest_pos, rgba const& foreground,
                                 rgba const& background) noexcept {
@@ -104,16 +107,11 @@ void basic_bitmap<rgb565>::line_horizontal(unsigned x0, unsigned x1, unsigned co
                     .right = static_cast<coordinate>(x1)});
 
   auto const row = store_.subspan((std::size_t{y} * stride_) + x0, x1 - x0 + 1U);
-  auto const pattern = pen.pat[y % 8];
-  if (pattern == std::byte{0xFF} && pen.foreground.a == 0xFFU) {
-    // A solid, opaque line (the common case) needs no compositing.
-    std::ranges::fill(row, rgb565{pen.foreground});
-    return;
-  }
-  auto x = x0;
-  for (auto& pixel : row) {
-    pixel = pixel.composite(is_set(pattern, x) ? pen.foreground : pen.background);
-    ++x;
+  // A solid pattern (the common case) composites a single color, which is a simple fill when the color is opaque.
+  switch (auto const pattern = pen.pat[y % 8]; pattern) {
+  case std::byte{0xFF}: composite_row(row, pen.foreground); break;
+  case std::byte{0x00}: composite_row(row, pen.background); break;
+  default: composite_pattern_row(row, pattern_colors(pattern, x0, pen.foreground, pen.background)); break;
   }
 }
 
