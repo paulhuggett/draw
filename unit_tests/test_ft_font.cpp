@@ -450,12 +450,12 @@ TEST_F(FtGrayFont, DrawCharToRGBA) {
   auto const left = pos.x + glyph.offset.x;
   auto const top = pos.y + glyph.offset.y;
   auto partial = 0U;
-  for (auto y = 0; y < height; ++y) {
-    for (auto x = 0; x < width; ++x) {
+  for (auto y = 0; std::cmp_less(y, height); ++y) {
+    for (auto x = 0; std::cmp_less(x, width); ++x) {
       auto const gx = x - left;
       auto const gy = y - top;
       auto const coverage =
-          (gx >= 0 && gx < glyph.bitmap.width() && gy >= 0 && gy < glyph.bitmap.height())
+          (gx >= 0 && std::cmp_less(gx, glyph.bitmap.width()) && gy >= 0 && std::cmp_less(gy, glyph.bitmap.height()))
               ? glyph.bitmap
                     .store()[(static_cast<std::size_t>(gy) * glyph.bitmap.stride()) + static_cast<std::size_t>(gx)]
               : std::uint8_t{0};

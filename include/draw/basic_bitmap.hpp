@@ -24,6 +24,7 @@
 #ifndef BASIC_BITMAP_HPP
 #define BASIC_BITMAP_HPP
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #if defined(DRAW_HOSTED) && DRAW_HOSTED
@@ -34,10 +35,16 @@
 
 namespace draw {
 
-extern pattern const black;
-extern pattern const white;
-extern pattern const gray;
-extern pattern const light_gray;
+// These are constexpr (rather than defined in the library) so that they're initialized at compile time and can be
+// safely used to initialize other non-local variables.
+inline constexpr pattern black{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
+                               std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
+inline constexpr pattern white{std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+                               std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}};
+inline constexpr pattern gray{std::byte{0xAA}, std::byte{0x55}, std::byte{0xAA}, std::byte{0x55},
+                              std::byte{0xAA}, std::byte{0x55}, std::byte{0xAA}, std::byte{0x55}};
+inline constexpr pattern light_gray{std::byte{0x88}, std::byte{0x42}, std::byte{0x88}, std::byte{0x42},
+                                    std::byte{0x88}, std::byte{0x42}, std::byte{0x88}, std::byte{0x42}};
 
 struct font;
 

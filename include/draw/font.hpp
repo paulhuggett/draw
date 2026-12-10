@@ -197,7 +197,7 @@ struct font {
     if (auto const kern_pos = std::ranges::find_if(
             kerns, [&prev_code_point](kerning_pair const& kp) { return kp.preceding == *prev_code_point; });
         kern_pos != std::end(kerns)) {
-      space -= static_cast<coordinate>(kern_pos->distance);
+      space = static_cast<coordinate>(space - static_cast<coordinate>(kern_pos->distance));
     }
     return space;
   }

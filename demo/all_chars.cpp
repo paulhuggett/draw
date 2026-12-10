@@ -29,6 +29,7 @@
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
 
+#include <utility>
 #include <vector>
 
 #include "draw/glyph_cache.hpp"
@@ -69,13 +70,13 @@ int main() {
     if (pos.x + width > bitmap.width()) {
       pos.x = 0;
       pos.y += font.height * 8;
-      if (pos.y >= bitmap.height()) {
+      if (std::cmp_greater_equal(pos.y, bitmap.height())) {
         break;
       }
     }
 
     draw_char(bitmap, gc, font, code_point, pos, draw::transfer_mode::mode_or);
-    pos.x += width + 1;
+    pos.x = static_cast<coordinate>(pos.x + width + 1);
   }
 #if defined(DRAW_HOSTED) && DRAW_HOSTED
   bitmap.dump();

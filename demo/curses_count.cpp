@@ -32,6 +32,9 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -67,14 +70,14 @@ void themometer(mono_bitmap& bmp, rect const& r, float pcnt) {
 
   // A gray fill for the body of the thermometer.
   auto fill = r.inset(1, 1);
-  fill.right = r.left + static_cast<coordinate>(std::round(r.width() * pcnt));
+  fill.right = static_cast<coordinate>(r.left + std::lround(static_cast<float>(r.width()) * pcnt));
   bmp.paint_rect(fill, mono_pen{.pat = draw::gray});
   // A solid line to denote the end of the filled region.
   bmp.line(point{.x = fill.right, .y = fill.top}, point{.x = fill.right, .y = fill.bottom}, mono_pen{});
 
   // Fill the remaining port with white.
-  fill.left = fill.right + 1;
-  fill.right = r.right - 1;
+  fill.left = static_cast<coordinate>(fill.right + 1);
+  fill.right = static_cast<coordinate>(r.right - 1);
   bmp.paint_rect(fill, mono_pen{.pat = draw::white});
 }
 
@@ -100,14 +103,14 @@ void show(WINDOW* const win, mono_bitmap const& bmp) {
 
 }  // end anonymous namespace
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
   using namespace std::chrono_literals;
   bool one_shot = false;
   if (argc > 1) {
     if ("-one-shot"sv == argv[1]) {
       one_shot = true;
     } else {
-      std::fprintf(stdout, "Usage: %s [-one-shot]\n", argv[0]);
+      (void)std::fprintf(stdout, "Usage: %s [-one-shot]\n", argv[0]);
       return EXIT_FAILURE;
     }
   }
@@ -136,8 +139,8 @@ int main(int argc, char* argv[]) {
 
     themometer(frame_buffer,
                rect{.top = frame_height - 6, .left = 0, .bottom = frame_height - 1, .right = frame_width - 1},
-               (count % 100) / 100.0F);
-    std::array<char8_t, 32> str_buffer;
+               static_cast<float>(count % 100) / 100.0F);
+    std::array<char8_t, 32> str_buffer{};
     auto const first = std::begin(str_buffer);
     auto const last = std::format_to_n(first, str_buffer.size(), "{}", count).out;
     std::u8string_view const str_view{first, last};
@@ -151,4 +154,14 @@ int main(int argc, char* argv[]) {
     refresh();
   } while (getch() != 'q' && !one_shot);
   endwin();
+} catch (std::exception const& ex) {
+  endwin();
+  (void)std::fputs("Error: ", stderr);
+  (void)std::fputs(ex.what(), stderr);
+  (void)std::fputc('\n', stderr);
+  return EXIT_FAILURE;
+} catch (...) {
+  endwin();
+  (void)std::fputs("Unknown error\n", stderr);
+  return EXIT_FAILURE;
 }

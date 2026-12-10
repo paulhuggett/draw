@@ -146,7 +146,12 @@ constexpr std::optional<rect> wu_line(point const p0, point const p1, std::uint1
   std::int64_t const den = std::max(maj1 - maj0, std::int32_t{1});
   std::int64_t const dminor = min1 - min0;  // Signed: the line may ascend or descend along the minor axis.
 
-  auto const [major_limit, minor_limit] = transpose(width, height);
+  // Plain variables rather than a structured binding: minor_limit is captured by the lambda below, and the clang
+  // static analyzer mis-models structured bindings captured by reference (reporting a dereference of an undefined
+  // pointer).
+  auto const limits = transpose(width, height);
+  std::int32_t const major_limit = limits.first;
+  std::int32_t const minor_limit = limits.second;
   // Clip along the major axis.
   auto const first = std::max(maj0, std::int32_t{0});
   auto const last = std::min(maj1, major_limit - 1);

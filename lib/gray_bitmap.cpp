@@ -279,7 +279,7 @@ void basic_bitmap<std::uint8_t>::line_horizontal(coordinate x0, coordinate x1, c
     std::swap(x0, x1);
   }
   // Clip to the bitmap bounds.
-  if (y < 0 || y >= height_ || x1 < 0 || x0 >= width_) {
+  if (y < 0 || std::cmp_greater_equal(y, height_) || x1 < 0 || std::cmp_greater_equal(x0, width_)) {
     return;
   }
   x0 = std::max(x0, coordinate{0});
@@ -294,7 +294,7 @@ void basic_bitmap<std::uint8_t>::line_vertical(coordinate const x, coordinate y0
     std::swap(y0, y1);
   }
   // Clip to the bitmap bounds.
-  if (x < 0 || x >= width_ || y1 < 0 || y0 >= height_) {
+  if (x < 0 || std::cmp_greater_equal(x, width_) || y1 < 0 || std::cmp_greater_equal(y0, height_)) {
     return;
   }
   y0 = std::max(y0, coordinate{0});
@@ -302,7 +302,7 @@ void basic_bitmap<std::uint8_t>::line_vertical(coordinate const x, coordinate y0
 
   auto const ux = static_cast<unsigned>(x);
   auto index = (static_cast<std::size_t>(y0) * stride_) + ux;
-  for (auto y = static_cast<unsigned>(y0); y <= static_cast<unsigned>(y1); ++y) {
+  for (auto y = static_cast<unsigned>(y0); std::cmp_less_equal(y, y1); ++y) {
     assert(index < store_.size() && "index is not within the bitmap");
     store_[index] = is_set(pen.pat[y % 8U], ux) ? pen.foreground : pen.background;
     index += stride_;
