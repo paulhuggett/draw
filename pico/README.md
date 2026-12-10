@@ -45,10 +45,12 @@ If the backlight blinks but the screen shows only static noise, the panel is not
 pico::st7789 display{pico::st7789::config{}};
 display.init();
 
-draw::rgba_bitmap bitmap{store, pico::st7789::width, pico::st7789::height};
+draw::rgb565_bitmap bitmap{store, pico::st7789::width, pico::st7789::height};
 // ... draw into bitmap ...
 display.update(bitmap);  // Sends only the bitmap's dirty area
 ```
+
+An `rgb565_bitmap` stores pixels in the display's own 16-bit format, so a 240×240 frame buffer needs 112.5 KiB: half as much as an RGBA bitmap. It is drawn with the same RGBA pens and colours as an `rgba_bitmap`, and translucent colours are blended with the pixels beneath them.
 
 `update()` also accepts a `mono_bitmap` together with foreground and background colours.
 

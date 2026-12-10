@@ -100,6 +100,8 @@ target_sources(draw-unit-tests
     test_paint_rect.cpp
     test_plru_cache.cpp
     test_rect.cpp
+    test_rgb565.cpp
+    test_rgb565_bitmap.cpp
     test_rgba.cpp
     test_rgba_paint_rect.cpp
     test_text.cpp

@@ -39,7 +39,9 @@ target_sources(draw PRIVATE
   "${DRAW_PROJECT_ROOT}/include/draw/copy_region.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/gray_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/mono_bitmap.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/rgb565_bitmap.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/rgba_bitmap.hpp"
+  "${DRAW_PROJECT_ROOT}/include/draw/rgba_pen.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/font.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/glyph_cache.hpp"
   "${DRAW_PROJECT_ROOT}/include/draw/glyph_font.hpp"
@@ -54,7 +56,9 @@ target_sources(draw PRIVATE
   basic_bitmap.cpp
   gray_bitmap.cpp
   mono_bitmap.cpp
+  rgb565_bitmap.cpp
   rgba_bitmap.cpp
+  composite_rows.hpp
   font.cpp
 )
 target_include_directories(draw

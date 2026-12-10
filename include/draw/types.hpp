@@ -120,6 +120,16 @@ struct rect {
 
 using pattern = std::array<std::byte, 8>;
 
+namespace details {
+
+/// Returns x / 255 rounded to the nearest integer, for x in the range [0, 0xFF × 0xFF]. Exact halves may be rounded
+/// in either direction.
+[[nodiscard]] constexpr unsigned div255(unsigned const x) noexcept {
+  return (x + 0x80U + (x >> 8U)) >> 8U;
+}
+
+}  // end namespace details
+
 struct rgba {
   constexpr bool operator==(rgba const& rhs) const noexcept = default;
   std::uint8_t r = 0x00;
@@ -142,6 +152,7 @@ public:
   constexpr bool operator==(rgba_premult const& rhs) const noexcept = default;
 
   [[nodiscard]] constexpr rgba_premult composite(rgba_premult const& other) const noexcept {
+    using details::div255;
     return {static_cast<std::uint8_t>(other.r + div255(r * (0xFF - other.a))),
             static_cast<std::uint8_t>(other.g + div255(g * (0xFF - other.a))),
             static_cast<std::uint8_t>(other.b + div255(b * (0xFF - other.a))),
@@ -159,15 +170,74 @@ public:
 
 private:
   [[nodiscard]] static constexpr std::uint8_t premultiply(std::uint8_t const c, std::uint8_t const a) noexcept {
-    return static_cast<std::uint8_t>(div255(static_cast<unsigned>(c) * a));
+    return static_cast<std::uint8_t>(details::div255(static_cast<unsigned>(c) * a));
   }
   [[nodiscard]] static constexpr std::uint8_t undo_premultiply(std::uint8_t const c, std::uint8_t const a) noexcept {
     assert(a != 0);
     return static_cast<std::uint8_t>(std::min((c * 0xFFU + a / 2U) / a, 0xFFU));
   }
-  // x / 255 is approx (x + (x >> 8)) >> 8
-  [[nodiscard]] static constexpr unsigned div255(unsigned const x) noexcept { return (x + 0x80 + (x >> 8)) >> 8; }
 };
+
+/// An opaque color with five bits of red, six bits of green, and five bits of blue packed into 16 bits, red in the
+/// most significant bits. This is the native pixel format of many small LCD controllers and needs half the memory
+/// of rgba_premult.
+class rgb565 {
+public:
+  constexpr rgb565() noexcept = default;
+  /// Constructs a color from its packed 16-bit representation.
+  constexpr explicit rgb565(std::uint16_t const value) noexcept : value_{value} {}
+  /// Constructs a color from 8-bit channels, each rounded to the nearest value that can be represented.
+  constexpr rgb565(std::uint8_t const r, std::uint8_t const g, std::uint8_t const b) noexcept
+      : value_{static_cast<std::uint16_t>((narrow(r, red_bits) << (green_bits + blue_bits)) |
+                                          (narrow(g, green_bits) << blue_bits) | narrow(b, blue_bits))} {}
+  /// Converts a premultiplied color. The color is composited over black.
+  constexpr explicit rgb565(rgba_premult const& c) noexcept : rgb565{c.r, c.g, c.b} {}
+  /// Converts a straight color. The color is composited over black.
+  constexpr explicit rgb565(rgba const& c) noexcept : rgb565{rgba_premult{c}} {}
+
+  constexpr bool operator==(rgb565 const& rhs) const noexcept = default;
+
+  /// Returns the packed 16-bit representation of the color.
+  [[nodiscard]] constexpr std::uint16_t value() const noexcept { return value_; }
+  /// Returns the red channel widened to eight bits.
+  [[nodiscard]] constexpr std::uint8_t red() const noexcept { return widen(value_ >> (green_bits + blue_bits), red_bits); }
+  /// Returns the green channel widened to eight bits.
+  [[nodiscard]] constexpr std::uint8_t green() const noexcept { return widen(value_ >> blue_bits, green_bits); }
+  /// Returns the blue channel widened to eight bits.
+  [[nodiscard]] constexpr std::uint8_t blue() const noexcept { return widen(value_, blue_bits); }
+
+  /// Composites the color \p other over this one.
+  [[nodiscard]] constexpr rgb565 composite(rgba_premult const& other) const noexcept {
+    if (other.a == 0xFFU) {
+      return rgb565{other};  // Opaque: this color is replaced.
+    }
+    if (other.a == 0U) {
+      return *this;  // Transparent: nothing changes.
+    }
+    auto const inverse = 0xFFU - other.a;
+    return {static_cast<std::uint8_t>(other.r + details::div255(this->red() * inverse)),
+            static_cast<std::uint8_t>(other.g + details::div255(this->green() * inverse)),
+            static_cast<std::uint8_t>(other.b + details::div255(this->blue() * inverse))};
+  }
+
+private:
+  static constexpr unsigned red_bits = 5U;
+  static constexpr unsigned green_bits = 6U;
+  static constexpr unsigned blue_bits = 5U;
+
+  /// Scales an 8-bit channel to the given number of bits, rounding to the nearest value.
+  [[nodiscard]] static constexpr unsigned narrow(std::uint8_t const c, unsigned const bits) noexcept {
+    return details::div255(c * ((1U << bits) - 1U));
+  }
+  /// Scales the least significant \p bits of \p v to eight bits by replicating its high bits in the low bits.
+  [[nodiscard]] static constexpr std::uint8_t widen(unsigned v, unsigned const bits) noexcept {
+    v &= (1U << bits) - 1U;
+    return static_cast<std::uint8_t>((v << (8U - bits)) | (v >> (2U * bits - 8U)));
+  }
+
+  std::uint16_t value_ = 0U;
+};
+static_assert(sizeof(rgb565) == 2U);
 
 }  // end namespace draw
 

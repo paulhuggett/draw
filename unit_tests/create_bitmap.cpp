@@ -48,3 +48,9 @@ std::tuple<std::vector<std::uint8_t>, draw::gray_bitmap> create_gray_bitmap_and_
   std::vector store(draw::gray_bitmap::required_store_size(width, height), std::uint8_t{0});
   return std::tuple(std::move(store), draw::gray_bitmap{std::span{store}, width, height});
 }
+
+std::tuple<std::vector<draw::rgb565>, draw::rgb565_bitmap> create_rgb565_bitmap_and_store(std::uint16_t const width,
+                                                                                        std::uint16_t const height) {
+  std::vector store(draw::rgb565_bitmap::required_store_size(width, height), draw::rgb565{});
+  return std::tuple(std::move(store), draw::rgb565_bitmap{std::span{store}, width, height});
+}

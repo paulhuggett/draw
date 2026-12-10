@@ -71,9 +71,10 @@ constexpr auto memory_height = 320;
   return static_cast<std::uint8_t>(v & 0xFFU);
 }
 
-inline void put_pixel(std::uint8_t*& out, pico::rgb565 const c) noexcept {
-  *out++ = hi(c);
-  *out++ = lo(c);
+/// Writes a pixel in the display's byte order: most significant byte first.
+inline void put_pixel(std::uint8_t*& out, draw::rgb565 const c) noexcept {
+  *out++ = hi(c.value());
+  *out++ = lo(c.value());
 }
 
 }  // end anonymous namespace
@@ -143,7 +144,7 @@ void st7789::init() {
   this->set_inversion(cfg_.invert);
   this->command(noron);
   sleep_ms(10);
-  this->fill(0);
+  this->fill(rgb565{});
   this->command(dispon);
   sleep_ms(10);
   this->set_backlight(true);
@@ -289,8 +290,8 @@ void st7789::send_rect(draw::rect const& r, RowFn row_fn) {
 void st7789::fill(rgb565 const color) {
   for (auto& buffer : line_buffers_) {
     for (auto it = buffer.begin(); it != buffer.end();) {
-      *it++ = hi(color);
-      *it++ = lo(color);
+      *it++ = hi(color.value());
+      *it++ = lo(color.value());
     }
   }
   draw::rect const all{.top = 0, .left = 0, .bottom = height - 1, .right = width - 1};
@@ -307,14 +308,14 @@ void st7789::fill(rgb565 const color) {
 
 namespace {
 
-/// Returns a function that converts a row of an RGBA bitmap to RGB565.
-[[nodiscard]] auto rgba_rows(draw::rgba_bitmap const& bm) {
+/// Returns a function that copies a row of an RGB565 bitmap into the display's byte order.
+[[nodiscard]] auto rgb565_rows(draw::rgb565_bitmap const& bm) {
   return [store = bm.store(), stride = bm.stride()](draw::coordinate const y, draw::coordinate const left,
                                                     std::span<std::uint8_t> const out) {
     auto const* src = store.data() + static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(left);
     auto* dest = out.data();
     for (auto n = out.size() / 2U; n > 0U; --n) {
-      put_pixel(dest, to_rgb565(*src++));
+      put_pixel(dest, *src++);
     }
   };
 }
@@ -340,23 +341,23 @@ bool st7789::full_refresh_due() const noexcept {
          time_us_64() - last_full_refresh_us_ >= std::uint64_t{cfg_.full_refresh_interval_ms} * 1000U;
 }
 
-void st7789::update(draw::rgba_bitmap& bm) {
+void st7789::update(draw::rgb565_bitmap& bm) {
   if (this->full_refresh_due()) {
     this->refresh(bm);
     return;
   }
   if (auto const& dirty = bm.dirty()) {
     if (auto const r = clip(*dirty, bm.width(), bm.height())) {
-      this->send_rect(*r, rgba_rows(bm));
+      this->send_rect(*r, rgb565_rows(bm));
     }
     bm.clean();
   }
 }
 
-void st7789::refresh(draw::rgba_bitmap& bm) {
+void st7789::refresh(draw::rgb565_bitmap& bm) {
   last_full_refresh_us_ = time_us_64();
   if (auto const r = clip(bm.bounds(), bm.width(), bm.height())) {
-    this->send_rect(*r, rgba_rows(bm));
+    this->send_rect(*r, rgb565_rows(bm));
   }
   bm.clean();
 }

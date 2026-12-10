@@ -38,33 +38,21 @@
 #include <span>
 
 #include "draw/mono_bitmap.hpp"
-#include "draw/rgba_bitmap.hpp"
+#include "draw/rgb565_bitmap.hpp"
 #include "draw/types.hpp"
 #include "hardware/spi.h"
 
 namespace pico {
 
-/// A 16-bit colour value in the ST7789's RGB565 format.
-using rgb565 = std::uint16_t;
-
-[[nodiscard]] constexpr rgb565 to_rgb565(std::uint8_t const r, std::uint8_t const g, std::uint8_t const b) noexcept {
-  return static_cast<rgb565>(((r & 0xF8U) << 8U) | ((g & 0xFCU) << 3U) | (b >> 3U));
-}
-[[nodiscard]] constexpr rgb565 to_rgb565(draw::rgba const& c) noexcept {
-  return to_rgb565(c.r, c.g, c.b);
-}
-/// Converts a premultiplied colour to RGB565. The display has no alpha channel so
-/// the pixel is composited over black which, for premultiplied values, simply
-/// means taking the colour components as they are.
-[[nodiscard]] constexpr rgb565 to_rgb565(draw::rgba_premult const& c) noexcept {
-  return to_rgb565(c.r, c.g, c.b);
-}
+using draw::rgb565;
 
 /// A driver for ST7789-based 240x240 IPS SPI displays (such as the common 1.3"
 /// modules with GND/VCC/SCL/SDA/RES/DC/BLK pins).
 ///
-/// Pixels are sent using DMA from a pair of line buffers so that conversion of
-/// one line overlaps with the transmission of the previous line. Normally only the
+/// Pixels are sent using DMA from a pair of line buffers so that preparing one
+/// line (putting an RGB565 bitmap's pixels into the display's big-endian byte
+/// order, or expanding a monochrome bitmap's) overlaps with the transmission of
+/// the previous line. Normally only the
 /// "dirty" area of a bitmap is sent to the display, but every so often the whole
 /// bitmap is sent so that the display recovers from any data lost or corrupted in
 /// transmission.
@@ -122,14 +110,14 @@ public:
   /// the display are clipped. If config::full_refresh_interval_ms has passed since the
   /// whole bitmap was last sent, the whole bitmap is sent instead, even if nothing in it
   /// has changed.
-  void update(draw::rgba_bitmap& bm);
+  void update(draw::rgb565_bitmap& bm);
   /// Sends the dirty area of a monochrome bitmap to the display and then marks the bitmap
   /// as clean. Set pixels are drawn in the foreground colour, clear pixels in the background.
-  /// Like the RGBA version, it periodically sends the whole bitmap.
+  /// Like the RGB565 version, it periodically sends the whole bitmap.
   void update(draw::mono_bitmap& bm, rgb565 foreground, rgb565 background);
 
   /// Sends the whole of the bitmap regardless of its dirty area.
-  void refresh(draw::rgba_bitmap& bm);
+  void refresh(draw::rgb565_bitmap& bm);
   void refresh(draw::mono_bitmap& bm, rgb565 foreground, rgb565 background);
 
   /// Changes the SPI clock rate. Returns the rate actually set.
