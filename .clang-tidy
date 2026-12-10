@@ -57,4 +57,7 @@ CheckOptions:
   # Plain value types (point, rect, rgba, copy_region, ...) intentionally expose all of their members.
   - key:   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
     value: true
+  # FreeType has its own include convention (ft2build.h followed by the freetype/ headers) and must not be rewritten.
+  - key:   misc-include-cleaner.IgnoreHeaders
+    value: 'ft2build\.h;freetype/.*'
 ...

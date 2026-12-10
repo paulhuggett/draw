@@ -42,8 +42,8 @@ namespace draw {
 template <>
 struct basic_pen<rgba> {
   pattern pat = black;
-  rgba foreground{0xFF, 0xFF, 0xFF, 0xFF};
-  rgba background{0x00, 0x00, 0x00, 0xFF};
+  rgba foreground{.r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 0xFF};
+  rgba background{.r = 0x00, .g = 0x00, .b = 0x00, .a = 0xFF};
 };
 
 using rgba_pen = basic_pen<rgba>;

@@ -31,10 +31,12 @@
 
 // DUT
 #include "draw/all_fonts.hpp"
+#include "draw/basic_bitmap.hpp"
 #include "draw/font.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/sans16.hpp"
+#include "draw/sans32.hpp"
 #include "draw/text.hpp"
 #include "draw/types.hpp"
 
@@ -42,10 +44,14 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <ios>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Google test/mock
@@ -76,8 +82,8 @@ TEST(DrawChar, Basic) {
       .height = 2,
       .spacing = 1,
       .glyphs = draw::font::glyph_map{
-          {character, draw::glyph{decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
-                                  decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
+          {character, draw::glyph{.kerns = decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
+                                  .bm = decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
       }};
   auto [store, bitmap] = create_bitmap_and_store(8U, 16U);
   std::vector glyph_cache_store{draw::glyph_cache::get_size(minimal), std::byte{0U}};
@@ -197,7 +203,7 @@ TEST(DrawChar, RGBATarget) {
 
   constexpr auto const& font = draw::sans16;
   constexpr auto character = U'A';
-  constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
+  constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
   constexpr auto F = draw::rgba_premult{red};
   constexpr auto b = draw::rgba_premult{draw::rgba{}};
   draw::draw_char(bitmap, gc, font, character, draw::point{.x = 0, .y = 0}, red, draw::rgba{});

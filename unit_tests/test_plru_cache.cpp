@@ -32,7 +32,11 @@
 #include "draw/plru_cache.hpp"
 
 // Standard Library
-#include <tuple>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <string>
+#include <utility>
 #include <vector>
 
 // Google Test/Mock

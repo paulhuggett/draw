@@ -30,9 +30,11 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
 #include "draw/gray_bitmap.hpp"
 
 // Standard library
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -57,7 +59,9 @@
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
 #include "draw/text.hpp"
+#include "draw/types.hpp"
 
 using testing::ElementsAre;
 using testing::ElementsAreArray;
@@ -665,8 +669,8 @@ TEST(GrayBitmap, DrawChar) {
       .height = 2,
       .spacing = 1,
       .glyphs = draw::font::glyph_map{
-          {character, draw::glyph{decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
-                                  decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
+          {character, draw::glyph{.kerns = decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
+                                  .bm = decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
       }};
   std::vector glyph_cache_store(draw::glyph_cache::get_size(minimal), std::byte{0U});
   draw::glyph_cache gc{std::ranges::subrange{&minimal, &minimal + 1}, glyph_cache_store};

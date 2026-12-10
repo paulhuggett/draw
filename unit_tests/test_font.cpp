@@ -32,9 +32,15 @@
 // DUT
 #include "draw/all_fonts.hpp"
 #include "draw/font.hpp"
+#include "draw/sans16.hpp"
 #include "draw/types.hpp"
 
 // Standard library
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <unordered_map>
 
 // Google Test
@@ -61,15 +67,16 @@ TEST(Font, FindMissingGlyph) {
 
 TEST(Font, FindMissingGlyphNoWhiteSqaure) {
   static constexpr std::array bitmap_0020 = {0x00_b, 0x00_b, 0x00_b, 0x00_b};
-  static constexpr font const minimal{.id = 0xFF,
-                                      .baseline = 12,
-                                      .widest = 1,
-                                      .height = 2,
-                                      .spacing = 1,
-                                      .glyphs = draw::font::glyph_map{
-                                          {0x20, draw::glyph{decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
-                                                             decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
-                                      }};
+  static constexpr font const minimal{
+      .id = 0xFF,
+      .baseline = 12,
+      .widest = 1,
+      .height = 2,
+      .spacing = 1,
+      .glyphs = draw::font::glyph_map{
+          {0x20, draw::glyph{.kerns = decltype(draw::glyph::kerns)::from_array(draw::empty_kern),
+                             .bm = decltype(draw::glyph::bm)::from_array(bitmap_0020)}},
+      }};
   EXPECT_EQ(minimal.find_glyph(char32_t{0x0600U}), minimal.find_glyph(char32_t{0x20U}));
 }
 

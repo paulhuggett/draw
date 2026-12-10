@@ -34,6 +34,7 @@
 
 // Standard library
 #include <cstdint>
+#include <ios>
 #include <ostream>
 
 // Google Test

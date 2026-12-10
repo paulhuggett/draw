@@ -31,6 +31,10 @@
 #ifndef DRAW_RGBA_BITMAP_HPP
 #define DRAW_RGBA_BITMAP_HPP
 
+// IWYU pragma: always_keep
+// clang-tidy's include-cleaner attributes uses of a basic_bitmap<> specialization to the primary
+// template in basic_bitmap.hpp, so it would otherwise report this header as unused.
+
 #include <algorithm>
 #include <array>
 #include <bit>

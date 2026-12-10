@@ -36,7 +36,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <ranges>
 #include <span>
 #include <utility>
 
@@ -44,6 +43,8 @@
 #include "draw/copy_region.hpp"
 #include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
+#include "draw/types.hpp"
 #include "draw/wu_line.hpp"
 
 namespace draw {

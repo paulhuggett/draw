@@ -30,17 +30,23 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
 #include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
+#include "draw/types.hpp"
 
 // Standard library
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 // Google test/mock/fuzz
 #include <gmock/gmock.h>
@@ -466,7 +472,7 @@ TEST(Copy, GrayWithSmallerFramedTransferModeOr) {
 TEST(Copy, CopyAlignedBytesTransferModeCopy) {
   constexpr auto bmp_width = 4U * 8U;
   auto [store, bmp] = create_bitmap_and_store(bmp_width, 8U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   EXPECT_THAT(bmp.store(), ElementsAre(0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [0]
                                        0b01010101_b, 0b01010101_b, 0b01010101_b, 0b01010101_b,  // [1]
                                        0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [2]
@@ -496,7 +502,7 @@ TEST(Copy, CopyAlignedBytesTransferModeCopy) {
 TEST(Copy, CopyAlignedBytesPartialRightEdgeTransferModeCopy) {
   constexpr auto bmp_width = 4U * 8U;
   auto [store, bmp] = create_bitmap_and_store(bmp_width, 8U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   EXPECT_THAT(bmp.store(), ElementsAre(0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [0]
                                        0b01010101_b, 0b01010101_b, 0b01010101_b, 0b01010101_b,  // [1]
                                        0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [2]
@@ -525,7 +531,7 @@ TEST(Copy, CopyAlignedBytesPartialRightEdgeTransferModeCopy) {
 
 TEST(Copy, CopyMultipleAlignedBytesTransferModeCopy) {
   auto [store, bmp] = create_bitmap_and_store(32U, 6U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   EXPECT_THAT(bmp.store(), ElementsAre(0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [0]
                                        0b01010101_b, 0b01010101_b, 0b01010101_b, 0b01010101_b,  // [1]
                                        0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [2]
@@ -558,7 +564,7 @@ TEST(Copy, MisalignedTiny) {
 
 TEST(Copy, MisalignedWideModeCopy) {
   auto [store, bmp] = create_bitmap_and_store(24U, 5U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   EXPECT_EQ(bmp.dirty(), (draw::rect{.top = 0, .left = 0, .bottom = 4, .right = 23}));
   auto [store2, bmp2] = create_framed_bitmap_and_store(16U, 3U);
   bmp.copy(bmp2, draw::point{.x = 2, .y = 1}, draw::transfer_mode::mode_copy);
@@ -573,7 +579,7 @@ TEST(Copy, MisalignedWideModeCopy) {
 
 TEST(Copy, MisalignedWideModeOr) {
   auto [store, bmp] = create_bitmap_and_store(24U, 5U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   auto [store2, bmp2] = create_framed_bitmap_and_store(16U, 3U);
   bmp.copy(bmp2, draw::point{.x = 2, .y = 1}, draw::transfer_mode::mode_or);
   EXPECT_THAT(bmp.store(), ElementsAre(0b10101010_b, 0b10101010_b, 0b10101010_b,  // [0]
@@ -587,7 +593,7 @@ TEST(Copy, MisalignedWideModeOr) {
 
 TEST(Copy, CopyAlignedBytesTransferModeOr) {
   auto [store, bmp] = create_bitmap_and_store(4U * 8U, 8U);
-  bmp.paint_rect(bmp.bounds(), draw::mono_pen{draw::gray});
+  bmp.paint_rect(bmp.bounds(), draw::mono_pen{.pat = draw::gray});
   EXPECT_THAT(bmp.store(), ElementsAre(0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [0]
                                        0b01010101_b, 0b01010101_b, 0b01010101_b, 0b01010101_b,  // [1]
                                        0b10101010_b, 0b10101010_b, 0b10101010_b, 0b10101010_b,  // [2]
@@ -612,8 +618,8 @@ TEST(Copy, CopyAlignedBytesTransferModeOr) {
 
 class CopyToRGBA : public testing::Test {
 protected:
-  static constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
-  static constexpr auto green = draw::rgba{0x00, 0xFF, 0x00};
+  static constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
+  static constexpr auto green = draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00};
   static constexpr auto R = draw::rgba_premult{red};
   static constexpr auto G = draw::rgba_premult{green};
   static constexpr auto B = draw::rgba_premult{draw::rgba{}};
@@ -766,8 +772,8 @@ std::tuple<std::vector<std::byte>, draw::mono_bitmap> create_irregular_bitmap_an
 /// source.
 void check_copy_mono_to_rgba(draw::mono_bitmap const& source, std::uint16_t const dest_width,
                              std::uint16_t const dest_height, draw::point const pos) {
-  static constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
-  static constexpr auto green = draw::rgba{0x00, 0xFF, 0x00};
+  static constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
+  static constexpr auto green = draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00};
   static constexpr auto blank = draw::rgba_premult{};
 
   auto [dest_store, dest_bitmap] = create_bitmap32_and_store(dest_width, dest_height);
@@ -856,7 +862,8 @@ TEST(CopyToRGBAClip, FullyClipped) {
                          draw::point{.x = 0, .y = 4}, draw::point{.x = 0, .y = 5}, draw::point{.x = -13, .y = -3}}) {
     SCOPED_TRACE(testing::Message() << "x=" << pos.x << " y=" << pos.y);
     auto [dest_store, dest_bitmap] = create_bitmap32_and_store(8U, 4U);
-    dest_bitmap.copy(src_bitmap, pos, draw::rgba{0xFF, 0x00, 0x00}, draw::rgba{0x00, 0xFF, 0x00});
+    dest_bitmap.copy(src_bitmap, pos, draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00},
+                     draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00});
     EXPECT_EQ(dest_bitmap.dirty(), std::nullopt);
     EXPECT_THAT(dest_bitmap.store(), testing::Each(draw::rgba_premult{}));
   }
@@ -899,7 +906,8 @@ void CopyMonoToRGBA(draw::point src_size, draw::point dest_size, draw::point pos
       static_cast<std::uint16_t>(src_size.x), static_cast<std::uint16_t>(src_size.y), draw::black);
   auto [dest_store, dest_bitmap] =
       create_bitmap32_and_store(static_cast<std::uint16_t>(dest_size.x), static_cast<std::uint16_t>(dest_size.y));
-  dest_bitmap.copy(src_bitmap, pos, draw::rgba{0xFF, 0x00, 0x00}, draw::rgba{0x00, 0xFF, 0x00});
+  dest_bitmap.copy(src_bitmap, pos, draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00},
+                   draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00});
 }
 
 #if defined(DRAW_FUZZ_TESTS) && DRAW_FUZZ_TESTS

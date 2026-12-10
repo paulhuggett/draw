@@ -31,6 +31,9 @@
 #ifndef RECT_HPP
 #define RECT_HPP
 
+// IWYU pragma: always_keep
+// gtest finds PrintTo() and operator<<() by argument-dependent lookup, which include-cleaner cannot see.
+
 // Standard library
 #include <ostream>
 
