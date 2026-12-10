@@ -203,7 +203,8 @@ struct options {
       case 'h': box.y = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
       case 'x': vector.x = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
       case 'y': vector.y = std::max(static_cast<coordinate>(intarg(optarg)), coordinate{1}); break;
-      default: usage(argv[0]); std::exit(EXIT_FAILURE);  // NOLINT(concurrency-mt-unsafe): single-threaded demo
+      // NOLINTNEXTLINE(concurrency-mt-unsafe): the demo is single-threaded.
+      default: usage(argv[0]); std::exit(EXIT_FAILURE);
       }
     }
   }

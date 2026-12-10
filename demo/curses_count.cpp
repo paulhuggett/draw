@@ -34,7 +34,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -103,14 +102,17 @@ void show(WINDOW* const win, mono_bitmap const& bmp) {
 
 }  // end anonymous namespace
 
-int main(int argc, char* argv[]) try {
+// An exception escaping from main() terminates the demo, which is acceptable here.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+int main(int argc, char* argv[]) {
   using namespace std::chrono_literals;
   bool one_shot = false;
   if (argc > 1) {
     if ("-one-shot"sv == argv[1]) {
       one_shot = true;
     } else {
-      (void)std::fprintf(stdout, "Usage: %s [-one-shot]\n", argv[0]);
+      // NOLINTNEXTLINE(cert-err33-c)
+      std::fprintf(stdout, "Usage: %s [-one-shot]\n", argv[0]);
       return EXIT_FAILURE;
     }
   }
@@ -154,14 +156,4 @@ int main(int argc, char* argv[]) try {
     refresh();
   } while (getch() != 'q' && !one_shot);
   endwin();
-} catch (std::exception const& ex) {
-  endwin();
-  (void)std::fputs("Error: ", stderr);
-  (void)std::fputs(ex.what(), stderr);
-  (void)std::fputc('\n', stderr);
-  return EXIT_FAILURE;
-} catch (...) {
-  endwin();
-  (void)std::fputs("Unknown error\n", stderr);
-  return EXIT_FAILURE;
 }

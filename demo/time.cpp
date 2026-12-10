@@ -29,9 +29,6 @@
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
 #include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <exception>
 #include <format>
 #include <string_view>
 #include <vector>
@@ -51,7 +48,9 @@ using draw::mono_bitmap;
 using draw::point;
 using draw::rect;
 
-int main() try {
+// An exception escaping from main() terminates the demo, which is acceptable here.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+int main() {
   using namespace std::chrono_literals;
 
   constexpr auto frame_width = std::uint16_t{128U};
@@ -77,12 +76,4 @@ int main() try {
   draw_string(frame_buffer, gc, font, std::u8string_view{first, last}, point{.x = 0, .y = 0},
               draw::transfer_mode::mode_or);
   frame_buffer.dump();
-} catch (std::exception const& ex) {
-  (void)std::fputs("Error: ", stderr);
-  (void)std::fputs(ex.what(), stderr);
-  (void)std::fputc('\n', stderr);
-  return EXIT_FAILURE;
-} catch (...) {
-  (void)std::fputs("Unknown error\n", stderr);
-  return EXIT_FAILURE;
 }
