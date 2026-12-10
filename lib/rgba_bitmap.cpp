@@ -1,4 +1,4 @@
-//===- include/draw/bitmap32.hpp --------------------------*- mode: C++ -*-===//
+//===- lib/rgba_bitmap.cpp ------------------------------------------------===//
 //*  _     _ _                        _________   *
 //* | |__ (_) |_ _ __ ___   __ _ _ __|___ /___ \  *
 //* | '_ \| | __| '_ ` _ \ / _` | '_ \ |_ \ __) | *
@@ -40,104 +40,17 @@
 #include <span>
 #include <utility>
 
+#include "composite_rows.hpp"
 #include "draw/copy_region.hpp"
 #include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/wu_line.hpp"
 
-namespace {
-
-/// Returns true if pixel x of a pattern row (or monochrome bitmap row) is set. The most significant bit of a byte is
-/// its leftmost pixel.
-[[nodiscard]] constexpr bool is_set(std::byte const bits, unsigned const x) noexcept {
-  return (bits & (std::byte{0x80U} >> (x % 8U))) != std::byte{0};
-}
-
-/// Composites a row of a monochrome bitmap onto a row of RGBA pixels.
-///
-/// \param src_row  The source row.
-/// \param src_x  The x ordinate of the first source pixel to be converted.
-/// \param dest  The destination pixels. One source pixel is converted for each element of dest.
-/// \param foreground  The color composited for set source pixels.
-/// \param background  The color composited for clear source pixels.
-void expand_mono_row(std::span<std::byte const> const src_row, unsigned src_x, std::span<draw::rgba_premult> const dest,
-                     draw::rgba_premult const& foreground, draw::rgba_premult const& background) noexcept {
-  auto const put = [&](std::size_t const index, bool const on) {
-    dest[index] = dest[index].composite(on ? foreground : background);
-  };
-  auto const fill = [](std::span<draw::rgba_premult> const out, draw::rgba_premult const& color) {
-    std::ranges::transform(out, out.begin(), [&color](draw::rgba_premult const& in) { return in.composite(color); });
-  };
-
-  auto const size = dest.size();
-  auto index = std::size_t{0};
-  // Individual pixels until we reach a byte boundary in the source.
-  for (; index < size && src_x % 8U != 0U; ++index, ++src_x) {
-    put(index, is_set(src_row[src_x / 8U], src_x));
-  }
-  // Now eight pixels at a time. Bytes that are all clear or all set are common (especially when rendering glyphs)
-  // and are handled with a simple fill.
-  for (; index + 8U <= size; index += 8U, src_x += 8U) {
-    auto const bits = src_row[src_x / 8U];
-    if (bits == std::byte{0xFF}) {
-      fill(dest.subspan(index, 8U), foreground);
-    } else if (bits == std::byte{0x00}) {
-      fill(dest.subspan(index, 8U), background);
-    } else {
-      for (auto bit = 0U; bit < 8U; ++bit) {
-        put(index + bit, is_set(bits, bit));
-      }
-    }
-  }
-  // The trailing pixels.
-  for (; index < size; ++index, ++src_x) {
-    put(index, is_set(src_row[src_x / 8U], src_x));
-  }
-}
-
-/// Approximates x / 255 rounded to the nearest integer, using the same formula as rgba_premult::composite().
-[[nodiscard]] constexpr unsigned div255(unsigned const x) noexcept {
-  return (x + 0x80U + (x >> 8U)) >> 8U;
-}
-
-/// Mixes two premultiplied colors, returning (foreground × alpha) + (background × (1 - alpha)) where alpha is in the
-/// range [0, 0xFF].
-[[nodiscard]] constexpr draw::rgba_premult mix(draw::rgba_premult const& foreground,
-                                               draw::rgba_premult const& background, unsigned const alpha) noexcept {
-  auto const inverse = 0xFFU - alpha;
-  auto const channel = [alpha, inverse](std::uint8_t const fg, std::uint8_t const bg) {
-    return static_cast<std::uint8_t>(div255((fg * alpha) + (bg * inverse)));
-  };
-  return {channel(foreground.r, background.r), channel(foreground.g, background.g), channel(foreground.b, background.b),
-          channel(foreground.a, background.a)};
-}
-
-/// Composites a row of a grayscale coverage bitmap onto a row of RGBA pixels.
-///
-/// \param src  The source pixels: the opacity of the foreground color over the background color.
-/// \param dest  The destination pixels. Must be the same size as src.
-/// \param foreground  The color composited where the source is 0xFF.
-/// \param background  The color composited where the source is 0x00.
-void expand_gray_row(std::span<std::uint8_t const> const src, std::span<draw::rgba_premult> const dest,
-                     draw::rgba_premult const& foreground, draw::rgba_premult const& background) noexcept {
-  assert(src.size() == dest.size());
-  std::ranges::transform(src, dest, dest.begin(),
-                         [&foreground, &background](std::uint8_t const alpha, draw::rgba_premult const& d) {
-                           // Fully covered and fully uncovered pixels are the common cases (for example, the
-                           // interior and surroundings of a glyph) and need no mixing.
-                           if (alpha == 0xFFU) {
-                             return d.composite(foreground);
-                           }
-                           if (alpha == 0x00U) {
-                             return d.composite(background);
-                           }
-                           return d.composite(mix(foreground, background, alpha));
-                         });
-}
-
-}  // end anonymous namespace
-
 namespace draw {
+
+using details::expand_gray_row;
+using details::expand_mono_row;
+using details::is_set;
 
 void basic_bitmap<rgba>::copy(basic_bitmap<bool> const& source, point const dest_pos, rgba const& foreground,
                               rgba const& background) noexcept {

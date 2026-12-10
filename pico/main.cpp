@@ -46,7 +46,7 @@
 #include "draw/dejavu_sans_ttf.hpp"
 #include "draw/ft_font.hpp"
 #include "draw/glyph_cache.hpp"
-#include "draw/rgba_bitmap.hpp"
+#include "draw/rgb565_bitmap.hpp"
 #include "draw/text.hpp"
 #include "st7789.hpp"
 
@@ -98,7 +98,7 @@ struct fonts {
   return fonts{.library = std::move(*library), .title = std::move(*title), .text = std::move(*text)};
 }
 
-void draw_background(draw::rgba_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f) {
+void draw_background(draw::rgb565_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f) {
   bm.paint_rect(bm.bounds(), pen(black));
   draw::draw_string(bm, gc, f.title, u8"draw", {.x = 8, .y = 4}, white, black);
   draw::draw_string(bm, gc, f.text, u8"ST7789 240×240 on Pico 2", {.x = 8, .y = 40}, orange, black);
@@ -131,7 +131,7 @@ class ball {
 public:
   /// Erases the ball, moves it one step, and draws it again. The bitmap's dirty area grows to
   /// cover both positions so only that region is sent to the display.
-  void step(draw::rgba_bitmap& bm) {
+  void step(draw::rgb565_bitmap& bm) {
     bm.paint_rect(this->bounds(), pen(black));
     bounce(pos_.x, velocity_.x, arena.left, arena.right);
     bounce(pos_.y, velocity_.y, arena.top, arena.bottom);
@@ -164,7 +164,7 @@ private:
 
 /// Shows the frame rate in the bitmap. The frame rate and the longest time taken to update
 /// the display are also written to stdio.
-void show_stats(draw::rgba_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f, st7789 const& display,
+void show_stats(draw::rgb565_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& f, st7789 const& display,
                 unsigned const frames, std::int64_t const max_update_us) {
   constexpr std::string_view prefix = "fps: ";
   std::array<char, 16> buffer{};
@@ -182,8 +182,8 @@ void show_stats(draw::rgba_bitmap& bm, draw::gray_glyph_cache& gc, fonts const& 
 int main() {
   stdio_init_all();
 
-  // Static storage rather than the (small) stack: the frame buffer alone is 225 KiB.
-  static std::array<draw::rgba_premult, draw::rgba_bitmap::required_store_size(frame_width, frame_height)> frame_store;
+  // Static storage rather than the (small) stack: the frame buffer alone is 112.5 KiB.
+  static std::array<draw::rgb565, draw::rgb565_bitmap::required_store_size(frame_width, frame_height)> frame_store;
 
   auto const f = open_fonts();
   if (!f) {
@@ -204,7 +204,7 @@ int main() {
   st7789 display{st7789::config{}};
   display.init();
 
-  draw::rgba_bitmap bitmap{frame_store, frame_width, frame_height};
+  draw::rgb565_bitmap bitmap{frame_store, frame_width, frame_height};
 
   draw_background(bitmap, gc, *f);
   display.refresh(bitmap);

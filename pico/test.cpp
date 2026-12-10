@@ -46,18 +46,17 @@
 
 #include "st7789.hpp"
 
-using pico::rgb565;
+using draw::rgb565;
 using pico::st7789;
-using pico::to_rgb565;
 
 namespace {
 
 constexpr std::array<std::pair<char const*, rgb565>, 5> colors{{
-    {"red", to_rgb565(0xFF, 0x00, 0x00)},
-    {"green", to_rgb565(0x00, 0xFF, 0x00)},
-    {"blue", to_rgb565(0x00, 0x00, 0xFF)},
-    {"white", to_rgb565(0xFF, 0xFF, 0xFF)},
-    {"black", to_rgb565(0x00, 0x00, 0x00)},
+    {"red", rgb565{0xFF, 0x00, 0x00}},
+    {"green", rgb565{0x00, 0xFF, 0x00}},
+    {"blue", rgb565{0x00, 0x00, 0xFF}},
+    {"white", rgb565{0xFF, 0xFF, 0xFF}},
+    {"black", rgb565{0x00, 0x00, 0x00}},
 }};
 
 void show_colors(st7789& display) {

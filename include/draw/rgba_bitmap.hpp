@@ -42,6 +42,7 @@
 #include <span>
 
 #include "draw/basic_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
 #include "draw/types.hpp"
 
 #ifndef DRAW_HOSTED
@@ -51,29 +52,6 @@
 namespace draw {
 
 struct font;
-
-template <>
-struct basic_pen<rgba> {
-  pattern pat = black;
-  rgba foreground{0xFF, 0xFF, 0xFF, 0xFF};
-  rgba background{0x00, 0x00, 0x00, 0xFF};
-};
-
-using rgba_pen = basic_pen<rgba>;
-
-template <>
-struct basic_pen<rgba_premult> {
-  constexpr basic_pen() noexcept = delete;
-  constexpr basic_pen(basic_pen const&) noexcept = default;
-  explicit constexpr basic_pen(basic_pen<rgba> const& other) noexcept
-      : pat{other.pat}, foreground{other.foreground}, background{other.background} {}
-
-  pattern pat = black;
-  rgba_premult foreground{0xFF, 0xFF, 0xFF, 0xFF};
-  rgba_premult background{0x00, 0x00, 0x00, 0xFF};
-};
-
-using rgba_premult_pen = basic_pen<rgba_premult>;
 
 template <>
 class basic_bitmap<rgba> {
