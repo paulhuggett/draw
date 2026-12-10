@@ -31,6 +31,19 @@
 
 #include "create_bitmap.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "draw/gray_bitmap.hpp"
+#include "draw/mono_bitmap.hpp"
+#include "draw/rgb565_bitmap.hpp"
+#include "draw/rgba_bitmap.hpp"
+#include "draw/types.hpp"
+
 std::tuple<std::vector<std::byte>, draw::mono_bitmap> create_bitmap_and_store(std::uint16_t const width,
                                                                               std::uint16_t const height) {
   std::vector store{draw::mono_bitmap::required_store_size(width, height), std::byte{0U}};

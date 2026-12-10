@@ -29,9 +29,16 @@
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <ranges>
 #include <utility>
 #include <vector>
 
+#include "draw/basic_bitmap.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/sans16.hpp"

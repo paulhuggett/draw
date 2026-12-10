@@ -30,14 +30,20 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
 
 // Google test/mock
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <optional>
+
 // Local include
 #include "create_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
+#include "draw/types.hpp"
 #include "rect.hpp"
 
 using testing::ElementsAre;
@@ -53,7 +59,7 @@ constexpr auto x = draw::rgba_premult{};
 
 TEST(Line32, Horizontal) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{1, 1}, draw::point{3, 1}, red_pen);
+  bmp.line(draw::point{.x = 1, .y = 1}, draw::point{.x = 3, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, r, r, r,  // [1]
                                        x, x, x, x   // [2]
@@ -63,7 +69,7 @@ TEST(Line32, Horizontal) {
 
 TEST(Line32, HorizontalReverse) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{3, 1}, draw::point{1, 1}, red_pen);
+  bmp.line(draw::point{.x = 3, .y = 1}, draw::point{.x = 1, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, r, r, r,  // [1]
                                        x, x, x, x   // [2]
@@ -74,7 +80,7 @@ TEST(Line32, HorizontalReverse) {
 TEST(Line32, OverLongHorizontal) {
   // The line end is too far in the x direction. Check that it is correctly clipped.
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{2, 1}, draw::point{21, 1}, red_pen);
+  bmp.line(draw::point{.x = 2, .y = 1}, draw::point{.x = 21, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, r, r,  // [1]
                                        x, x, x, x   // [2]
@@ -86,7 +92,7 @@ TEST(Line32, OverLongHorizontalLastRow) {
   // Similar to the OverLongHorizontal test in that the x-ordinate of the line end is too large. This checks that we do
   // not write beyond the end of the bitmap storage vector.
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{0, 2}, draw::point{4, 2}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 2}, draw::point{.x = 4, .y = 2}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        r, r, r, r   // [2]
@@ -96,7 +102,7 @@ TEST(Line32, OverLongHorizontalLastRow) {
 
 TEST(Line32, HorizontalClippedXTooLarge) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{5, 1}, draw::point{25, 1}, red_pen);
+  bmp.line(draw::point{.x = 5, .y = 1}, draw::point{.x = 25, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x   // [2]
@@ -106,7 +112,7 @@ TEST(Line32, HorizontalClippedXTooLarge) {
 
 TEST(Line32, HorizontalClippedYTooLarge) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{0, 4}, draw::point{3, 4}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 4}, draw::point{.x = 3, .y = 4}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x   // [2]
@@ -116,7 +122,7 @@ TEST(Line32, HorizontalClippedYTooLarge) {
 
 TEST(Line32, Vertical) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{2, 1}, draw::point{2, 3}, red_pen);
+  bmp.line(draw::point{.x = 2, .y = 1}, draw::point{.x = 2, .y = 3}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, r, x,  // [1]
                                        x, x, r, x,  // [2]
@@ -128,7 +134,7 @@ TEST(Line32, Vertical) {
 
 TEST(Line32, VerticalReversed) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{2, 3}, draw::point{2, 1}, red_pen);
+  bmp.line(draw::point{.x = 2, .y = 3}, draw::point{.x = 2, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, r, x,  // [1]
                                        x, x, r, x,  // [2]
@@ -140,7 +146,7 @@ TEST(Line32, VerticalReversed) {
 
 TEST(Line32, LastVerticalColumn) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{3, 1}, draw::point{3, 3}, red_pen);
+  bmp.line(draw::point{.x = 3, .y = 1}, draw::point{.x = 3, .y = 3}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, r,  // [1]
                                        x, x, x, r,  // [2]
@@ -152,7 +158,7 @@ TEST(Line32, LastVerticalColumn) {
 
 TEST(Line32, VerticalClippedXTooLarge) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{16, 2}, draw::point{16, 6}, red_pen);
+  bmp.line(draw::point{.x = 16, .y = 2}, draw::point{.x = 16, .y = 6}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x,  // [2]
@@ -164,7 +170,7 @@ TEST(Line32, VerticalClippedXTooLarge) {
 
 TEST(Line32, VerticalClippedYTooLarge) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{1, 5}, draw::point{1, 10}, red_pen);
+  bmp.line(draw::point{.x = 1, .y = 5}, draw::point{.x = 1, .y = 10}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x,  // [2]
@@ -176,7 +182,7 @@ TEST(Line32, VerticalClippedYTooLarge) {
 
 TEST(Line32, HorizontalEntirelyLeftOfBitmap) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{-5, 1}, draw::point{-2, 1}, red_pen);
+  bmp.line(draw::point{.x = -5, .y = 1}, draw::point{.x = -2, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x   // [2]
@@ -186,7 +192,7 @@ TEST(Line32, HorizontalEntirelyLeftOfBitmap) {
 
 TEST(Line32, VerticalEntirelyAboveBitmap) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{1, -5}, draw::point{1, -2}, red_pen);
+  bmp.line(draw::point{.x = 1, .y = -5}, draw::point{.x = 1, .y = -2}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x   // [2]
@@ -201,7 +207,7 @@ constexpr draw::rgba_premult red_alpha(std::uint8_t const a) {
 
 TEST(Line32, Diagonal1) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{0, 0}, draw::point{3, 4}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 3, .y = 4}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
                                        red_alpha(0x40), red_alpha(0xBF), x, x,  // [1]
                                        x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
@@ -214,7 +220,7 @@ TEST(Line32, Diagonal1) {
 TEST(Line32, Diagonal2) {
   // The same as Diagonal1 but with the end points swapped: the result should be identical.
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{3, 4}, draw::point{0, 0}, red_pen);
+  bmp.line(draw::point{.x = 3, .y = 4}, draw::point{.x = 0, .y = 0}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
                                        red_alpha(0x40), red_alpha(0xBF), x, x,  // [1]
                                        x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
@@ -226,7 +232,7 @@ TEST(Line32, Diagonal2) {
 
 TEST(Line32, Diagonal3) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{0, 0}, draw::point{3, 1}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 3, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0xAA), red_alpha(0x55), x,  // [0]
                                        x, red_alpha(0x55), red_alpha(0xAA), r,  // [1]
                                        x, x, x, x,                              // [2]
@@ -239,7 +245,7 @@ TEST(Line32, Diagonal3) {
 TEST(Line32, DiagonalAscending) {
   // Diagonal1 reflected vertically: y decreases as x increases.
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{0, 4}, draw::point{3, 0}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 4}, draw::point{.x = 3, .y = 0}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, r,                              // [0]
                                        x, x, red_alpha(0xBF), red_alpha(0x40),  // [1]
                                        x, red_alpha(0x80), red_alpha(0x80), x,  // [2]
@@ -252,7 +258,7 @@ TEST(Line32, DiagonalAscending) {
 TEST(Line32, DiagonalAscendingShallow) {
   // Diagonal3 reflected vertically.
   auto [store, bmp] = create_bitmap32_and_store(4U, 2U);
-  bmp.line(draw::point{0, 1}, draw::point{3, 0}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 1}, draw::point{.x = 3, .y = 0}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, red_alpha(0x55), red_alpha(0xAA), r,  // [0]
                                        r, red_alpha(0xAA), red_alpha(0x55), x   // [1]
                                        ));
@@ -262,7 +268,7 @@ TEST(Line32, DiagonalAscendingShallow) {
 TEST(Line32, FortyFiveDegrees) {
   // A line at exactly 45 degrees falls precisely on pixel centers so needs no anti-aliasing.
   auto [store, bmp] = create_bitmap32_and_store(4U, 4U);
-  bmp.line(draw::point{0, 0}, draw::point{3, 3}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 3, .y = 3}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,  // [0]
                                        x, r, x, x,  // [1]
                                        x, x, r, x,  // [2]
@@ -274,7 +280,7 @@ TEST(Line32, FortyFiveDegrees) {
 TEST(Line32, ShallowClippedRight) {
   // The line continues beyond the right edge of the bitmap. The visible part must keep the line's true slope.
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{0, 0}, draw::point{7, 3}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 7, .y = 3}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0x92), red_alpha(0x24), x,                // [0]
                                        x, red_alpha(0x6D), red_alpha(0xDB), red_alpha(0xB6),  // [1]
                                        x, x, x, red_alpha(0x49),                              // [2]
@@ -287,7 +293,7 @@ TEST(Line32, ShallowClippedRight) {
 TEST(Line32, SteepClippedBottom) {
   // The line continues beyond the bottom edge of the bitmap.
   auto [store, bmp] = create_bitmap32_and_store(4U, 5U);
-  bmp.line(draw::point{0, 0}, draw::point{1, 8}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 1, .y = 8}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, x, x, x,                              // [0]
                                        red_alpha(0xDF), red_alpha(0x20), x, x,  // [1]
                                        red_alpha(0xBF), red_alpha(0x40), x, x,  // [2]
@@ -301,7 +307,7 @@ TEST(Line32, ClippedMinorAxis) {
   // A shallow line which leaves the bottom of the bitmap before reaching its right edge. The pixels below the bitmap
   // must be clipped.
   auto [store, bmp] = create_bitmap32_and_store(6U, 2U);
-  bmp.line(draw::point{0, 0}, draw::point{5, 3}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 5, .y = 3}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, red_alpha(0x66), x, x, x, x,                             // [0]
                                        x, red_alpha(0x99), red_alpha(0xCC), red_alpha(0x33), x, x  // [1]
                                        ));
@@ -312,7 +318,7 @@ TEST(Line32, CoverageTooSmallToDraw) {
   // A long, shallow line. At x=1, the pixel at y=1 has a coverage of 1/600 which rounds to an alpha of 0: it is left
   // unchanged and isn't included in the dirty rectangle.
   auto [store, bmp] = create_bitmap32_and_store(2U, 2U);
-  bmp.line(draw::point{0, 0}, draw::point{600, 1}, red_pen);
+  bmp.line(draw::point{.x = 0, .y = 0}, draw::point{.x = 600, .y = 1}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(r, r,  // [0]
                                        x, x   // [1]
                                        ));
@@ -322,7 +328,7 @@ TEST(Line32, CoverageTooSmallToDraw) {
 TEST(Line32, ShallowClippedTopLeft) {
   // The line starts above and to the left of the bitmap.
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{-3, -1}, draw::point{3, 2}, red_pen);
+  bmp.line(draw::point{.x = -3, .y = -1}, draw::point{.x = 3, .y = 2}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(red_alpha(0x80), x, x, x,                // [0]
                                        red_alpha(0x80), r, red_alpha(0x80), x,  // [1]
                                        x, x, red_alpha(0x80), r                 // [2]
@@ -332,9 +338,9 @@ TEST(Line32, ShallowClippedTopLeft) {
 
 TEST(Line32, DiagonalEntirelyOutsideBitmap) {
   auto [store, bmp] = create_bitmap32_and_store(4U, 3U);
-  bmp.line(draw::point{10, 10}, draw::point{20, 15}, red_pen);
-  bmp.line(draw::point{-20, -15}, draw::point{-10, -10}, red_pen);
-  bmp.line(draw::point{-5, 10}, draw::point{10, 20}, red_pen);
+  bmp.line(draw::point{.x = 10, .y = 10}, draw::point{.x = 20, .y = 15}, red_pen);
+  bmp.line(draw::point{.x = -20, .y = -15}, draw::point{.x = -10, .y = -10}, red_pen);
+  bmp.line(draw::point{.x = -5, .y = 10}, draw::point{.x = 10, .y = 20}, red_pen);
   EXPECT_THAT(bmp.store(), ElementsAre(x, x, x, x,  // [0]
                                        x, x, x, x,  // [1]
                                        x, x, x, x   // [2]

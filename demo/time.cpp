@@ -28,12 +28,15 @@
 // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
+#include <array>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <string_view>
-#include <vector>
 
 // Draw
+#include "draw/basic_bitmap.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
 #include "draw/sans32.hpp"

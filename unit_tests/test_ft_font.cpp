@@ -30,8 +30,14 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
+#include "draw/font.hpp"
 #include "draw/ft_font.hpp"
 #include "draw/glyph_cache.hpp"
+#include "draw/gray_bitmap.hpp"
+#include "draw/mono_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
+#include "draw/sans16.hpp"
 #include "draw/text.hpp"
 
 // Standard library
@@ -39,6 +45,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,8 +58,8 @@
 
 // Local includes
 #include "create_bitmap.hpp"
-#include "draw/all_fonts.hpp"
 #include "draw/dejavu_sans_ttf.hpp"
+#include "draw/types.hpp"
 
 namespace {
 
@@ -252,7 +259,7 @@ TEST_F(FtFont, DrawStringToRGBA) {
   auto [store, bitmap] = create_bitmap32_and_store(32U, 20U);
   std::vector<std::byte> cache_store(draw::glyph_cache::get_size(font()));
   draw::glyph_cache gc{font(), cache_store};
-  constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
+  constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
   (void)draw::draw_string(bitmap, gc, font(), u8"Hi", draw::point{.x = 0, .y = 0}, red, draw::rgba{});
   auto const expected = draw::rgba_premult{red};
   EXPECT_TRUE(std::ranges::any_of(bitmap.store(), [&expected](draw::rgba_premult const& p) { return p == expected; }));
@@ -431,9 +438,9 @@ TEST_F(FtGrayFont, ReusedCacheSlotIsClean) {
 }
 
 TEST_F(FtGrayFont, DrawCharToRGBA) {
-  constexpr auto blue = draw::rgba{0x00, 0x00, 0xFF};
-  constexpr auto red = draw::rgba{0xFF, 0x00, 0x00};
-  constexpr auto transparent = draw::rgba{0x00, 0x00, 0x00, 0x00};
+  constexpr auto blue = draw::rgba{.r = 0x00, .g = 0x00, .b = 0xFF};
+  constexpr auto red = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00};
+  constexpr auto transparent = draw::rgba{.r = 0x00, .g = 0x00, .b = 0x00, .a = 0x00};
   constexpr auto width = std::uint16_t{20};
   constexpr auto height = std::uint16_t{20};
   auto [store, bitmap] = create_bitmap32_and_store(width, height);

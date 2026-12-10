@@ -33,6 +33,7 @@
 #include "draw/iumap.hpp"
 
 // Standard library
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <utility>

@@ -28,24 +28,24 @@
 // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //===----------------------------------------------------------------------===//
-#include <bit>
+#include <algorithm>
+#include <array>
 #include <cassert>
-#include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 // Curses
 #include <ncurses.h>
-#include <panel.h>
 
 // Draw
+#include "draw/basic_bitmap.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
-#include "draw/sans16.hpp"
 #include "draw/sans32.hpp"
 #include "draw/text.hpp"
 #include "draw/types.hpp"
@@ -105,7 +105,6 @@ void show(WINDOW* const win, mono_bitmap const& bmp) {
 // An exception escaping from main() terminates the demo, which is acceptable here.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int main(int argc, char* argv[]) {
-  using namespace std::chrono_literals;
   bool one_shot = false;
   if (argc > 1) {
     if ("-one-shot"sv == argv[1]) {
@@ -148,7 +147,8 @@ int main(int argc, char* argv[]) {
     std::u8string_view const str_view{first, last};
     swidth = std::min(draw::string_width(draw::sans32, str_view), coordinate{frame_width});
     draw::draw_string(frame_buffer, gc, draw::sans32, str_view,
-                      point{static_cast<coordinate>(frame_width - swidth), -1}, draw::transfer_mode::mode_copy);
+                      point{.x = static_cast<coordinate>(frame_width - swidth), .y = -1},
+                      draw::transfer_mode::mode_copy);
 
     ++count;
 

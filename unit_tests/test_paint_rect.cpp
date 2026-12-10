@@ -30,6 +30,7 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
 
 // Google test/mock
@@ -38,6 +39,7 @@
 
 // Local includes
 #include "create_bitmap.hpp"
+#include "draw/types.hpp"
 
 using testing::ElementsAre;
 using namespace draw::literals;

@@ -33,9 +33,10 @@
 #include <array>
 #include <string_view>
 
-#include "draw/all_fonts.hpp"
-#include "draw/font.hpp"
+#include "draw/sans16.hpp"
+#include "draw/sans32.hpp"
 #include "draw/text.hpp"
+#include "draw/types.hpp"
 
 using namespace std::string_view_literals;
 

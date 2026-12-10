@@ -32,26 +32,24 @@
 
 // Standard library
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
-#include <version>
+#include <version>  // IWYU pragma: keep
 #if defined(__cpp_lib_print) && __cpp_lib_print >= 202207L
 #include <print>
 #endif
 
 // Local includes
-#include "draw/font.hpp"
-#include "draw/glyph_cache.hpp"
-#include "draw/text.hpp"
+#include "draw/basic_bitmap.hpp"
 #include "draw/tracer.hpp"
 #include "draw/types.hpp"
 

@@ -30,10 +30,12 @@
 //===----------------------------------------------------------------------===//
 
 // DUT
+#include "draw/basic_bitmap.hpp"
 #include "draw/rgba_bitmap.hpp"
 
 // Standard library
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -46,6 +48,8 @@
 
 // Local includes
 #include "create_bitmap.hpp"
+#include "draw/rgba_pen.hpp"
+#include "draw/types.hpp"
 
 using testing::ElementsAre;
 using namespace draw::literals;
@@ -67,9 +71,9 @@ TEST(RGBAFrame, WhiteOnBlack) {
 using draw::rgba_premult;
 
 TEST(RGBAFrame, RedAndGreenOnWhite) {
-  auto const b = draw::rgba{0x00, 0x00, 0x00, 0xFF};
-  auto const r = draw::rgba{0xFF, 0x00, 0x00, 0x80};
-  auto const g = draw::rgba{0x00, 0xFF, 0x00, 0x80};
+  auto const b = draw::rgba{.r = 0x00, .g = 0x00, .b = 0x00, .a = 0xFF};
+  auto const r = draw::rgba{.r = 0xFF, .g = 0x00, .b = 0x00, .a = 0x80};
+  auto const g = draw::rgba{.r = 0x00, .g = 0xFF, .b = 0x00, .a = 0x80};
 
   auto const B = rgba_premult{b};
   auto const R = B.composite(draw::rgba_premult{r});

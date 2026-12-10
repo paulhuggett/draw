@@ -36,7 +36,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <limits>
+#include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -48,8 +51,10 @@
 
 // Local includes
 #include "draw/font.hpp"
+#include "draw/glyph_font.hpp"
 #include "draw/gray_bitmap.hpp"
 #include "draw/mono_bitmap.hpp"
+#include "draw/types.hpp"
 
 static_assert(std::is_same_v<FT_Error, draw::ft_error>);
 static_assert(std::is_same_v<FT_Library, FT_LibraryRec_*>);

@@ -30,14 +30,19 @@
 //===----------------------------------------------------------------------===//
 
 // Standard library
-#include <bit>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,13 +51,15 @@
 
 // Curses
 #include <ncurses.h>
-#include <panel.h>
 
 // Draw
 #include "draw/all_fonts.hpp"
+#include "draw/basic_bitmap.hpp"
 #include "draw/glyph_cache.hpp"
 #include "draw/mono_bitmap.hpp"
+#include "draw/sans16.hpp"
 #include "draw/text.hpp"
+#include "draw/types.hpp"
 
 using namespace std::string_view_literals;
 using namespace std::chrono_literals;
