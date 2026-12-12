@@ -34,6 +34,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 
 #include "hardware/dma.h"
@@ -99,7 +100,10 @@ static_assert(offsetof(dma_channel_hw_t, al3_read_addr_trig) == offsetof(dma_cha
   return c;
 }
 
-[[nodiscard]] std::uint32_t address(void const* const p) noexcept {
+/// Returns the bus address of the object at \p p, as written to a DMA channel's address registers.
+template <typename T>
+  requires std::is_object_v<T>
+[[nodiscard]] std::uint32_t address(T const* const p) noexcept {
   return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p));
 }
 
