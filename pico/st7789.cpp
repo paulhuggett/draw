@@ -32,6 +32,9 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
 #include <utility>
 
 #include "hardware/dma.h"
@@ -71,10 +74,37 @@ constexpr auto memory_height = 320;
   return static_cast<std::uint8_t>(v & 0xFFU);
 }
 
-/// Writes a pixel in the display's byte order: most significant byte first.
-inline void put_pixel(std::uint8_t*& out, draw::rgb565 const c) noexcept {
-  *out++ = hi(c.value());
-  *out++ = lo(c.value());
+// The control channel writes each control block to these two registers of the data channel.
+static_assert(offsetof(dma_channel_hw_t, al3_read_addr_trig) == offsetof(dma_channel_hw_t, al3_transfer_count) + 4U);
+
+/// Returns the configuration of a DMA channel that writes 16-bit pixels to the SPI's transmit FIFO.
+[[nodiscard]] dma_channel_config_t pixel_config(unsigned const channel, spi_inst_t* const spi,
+                                                bool const read_increment, unsigned const chain_to) {
+  auto c = dma_channel_get_default_config(channel);
+  channel_config_set_transfer_data_size(&c, DMA_SIZE_16);
+  channel_config_set_read_increment(&c, read_increment);
+  channel_config_set_write_increment(&c, false);
+  channel_config_set_dreq(&c, spi_get_dreq(spi, true));
+  channel_config_set_chain_to(&c, chain_to);
+  return c;
+}
+
+/// Returns the configuration of the channel that copies each control block to the data channel. The write address
+/// wraps after the block's two words so that every block is written to the same pair of registers.
+[[nodiscard]] dma_channel_config_t control_config(unsigned const channel) {
+  auto c = dma_channel_get_default_config(channel);
+  channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
+  channel_config_set_read_increment(&c, true);
+  channel_config_set_write_increment(&c, true);
+  channel_config_set_ring(&c, true, 3U);
+  return c;
+}
+
+/// Returns the bus address of the object at \p p, as written to a DMA channel's address registers.
+template <typename T>
+  requires std::is_object_v<T>
+[[nodiscard]] std::uint32_t address(T const* const p) noexcept {
+  return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p));
 }
 
 }  // end anonymous namespace
@@ -106,20 +136,15 @@ st7789::st7789(config const& cfg) : cfg_{cfg}, actual_baudrate_{spi_init(cfg_.sp
     gpio_put(*cfg_.backlight, false);
   }
 
-  dma_channel_ = dma_claim_unused_channel(true);
-  auto c = dma_channel_get_default_config(static_cast<unsigned>(dma_channel_));
-  channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
-  channel_config_set_read_increment(&c, true);
-  channel_config_set_write_increment(&c, false);
-  channel_config_set_dreq(&c, spi_get_dreq(cfg_.spi, true));
-  dma_channel_configure(static_cast<unsigned>(dma_channel_), &c, &spi_get_hw(cfg_.spi)->dr, nullptr, 0U, false);
+  data_channel_ = dma_claim_unused_channel(true);
+  control_channel_ = dma_claim_unused_channel(true);
+  dma_channel_set_write_addr(static_cast<unsigned>(data_channel_), &spi_get_hw(cfg_.spi)->dr, false);
 }
 
 st7789::~st7789() noexcept {
-  if (dma_channel_ >= 0) {
-    dma_channel_wait_for_finish_blocking(static_cast<unsigned>(dma_channel_));
-    dma_channel_unclaim(static_cast<unsigned>(dma_channel_));
-  }
+  this->wait();
+  dma_channel_unclaim(static_cast<unsigned>(control_channel_));
+  dma_channel_unclaim(static_cast<unsigned>(data_channel_));
   spi_deinit(cfg_.spi);
 }
 
@@ -179,7 +204,7 @@ void st7789::set_rotation(rotation const rot) {
 }
 
 unsigned st7789::set_baudrate(unsigned const baudrate) {
-  this->wait_idle();
+  this->wait();
   cfg_.baudrate = baudrate;
   actual_baudrate_ = spi_set_baudrate(cfg_.spi, baudrate);
   return actual_baudrate_;
@@ -212,8 +237,20 @@ void st7789::deselect() const {
   }
 }
 
-void st7789::wait_idle() const {
-  dma_channel_wait_for_finish_blocking(static_cast<unsigned>(dma_channel_));
+void st7789::wait() {
+  if (!sending_) {
+    return;
+  }
+  if (chain_end_ != nullptr) {
+    // The chain ends when the control channel has read its null block. No more transfers can start after that.
+    auto const control = static_cast<unsigned>(control_channel_);
+    while (dma_hw->ch[control].read_addr != address(chain_end_)) {
+      tight_loop_contents();
+    }
+    dma_channel_wait_for_finish_blocking(control);
+    chain_end_ = nullptr;
+  }
+  dma_channel_wait_for_finish_blocking(static_cast<unsigned>(data_channel_));
   while (spi_is_busy(cfg_.spi)) {
     tight_loop_contents();
   }
@@ -223,15 +260,13 @@ void st7789::wait_idle() const {
     (void)hw->dr;
   }
   hw->icr = SPI_SSPICR_RORIC_BITS;
+  spi_set_format(cfg_.spi, 8U, SPI_CPOL_1, SPI_CPHA_1, SPI_MSB_FIRST);
+  this->deselect();
+  sending_ = false;
 }
 
-void st7789::start_dma(std::span<std::uint8_t const> const data) const {
-  dma_channel_transfer_from_buffer_now(static_cast<unsigned>(dma_channel_), data.data(),
-                                       static_cast<std::uint32_t>(data.size()));
-}
-
-void st7789::command(std::uint8_t const cmd, std::span<std::uint8_t const> const data) const {
-  this->wait_idle();
+void st7789::command(std::uint8_t const cmd, std::span<std::uint8_t const> const data) {
+  this->wait();
   this->select();
   gpio_put(cfg_.dc, false);
   spi_write_blocking(cfg_.spi, &cmd, 1U);
@@ -242,7 +277,7 @@ void st7789::command(std::uint8_t const cmd, std::span<std::uint8_t const> const
   this->deselect();
 }
 
-void st7789::set_window(draw::rect const& r) const {
+void st7789::set_window(draw::rect const& r) {
   auto const x0 = static_cast<unsigned>(r.left + offset_.x);
   auto const x1 = static_cast<unsigned>(r.right + offset_.x);
   auto const y0 = static_cast<unsigned>(r.top + offset_.y);
@@ -265,71 +300,92 @@ std::optional<draw::rect> st7789::clip(draw::rect const& r, std::uint16_t const 
   return result;
 }
 
-template <typename RowFn>
-void st7789::send_rect(draw::rect const& r, RowFn row_fn) {
+void st7789::begin_pixels(draw::rect const& r) {
   this->set_window(r);
   this->command(ramwr);
-
-  auto const row_bytes = static_cast<std::size_t>(r.right - r.left + 1) * 2U;
-  assert(row_bytes <= line_buffers_[0].size());
+  // DC is left high by command() so what follows is pixel data. Each pixel is sent as a single 16-bit frame,
+  // most significant bit first: the display's byte order.
   this->select();
-  // DC is left high by command() so what follows is pixel data.
+  spi_set_format(cfg_.spi, 16U, SPI_CPOL_1, SPI_CPHA_1, SPI_MSB_FIRST);
+  sending_ = true;
+}
+
+void st7789::start_chain(std::size_t const count, bool const read_increment) {
+  assert(count < blocks_.size());
+  blocks_[count] = control_block{.transfer_count = 0U, .read_addr = 0U};  // A null trigger ends the chain.
+  chain_end_ = blocks_.data() + count + 1U;
+
+  auto const data = static_cast<unsigned>(data_channel_);
+  auto const control = static_cast<unsigned>(control_channel_);
+  auto const data_config = pixel_config(data, cfg_.spi, read_increment, control);
+  dma_channel_set_config(data, &data_config, false);
+  auto const config = control_config(control);
+  dma_channel_configure(control, &config, &dma_hw->ch[data].al3_transfer_count, blocks_.data(),
+                        sizeof(control_block) / sizeof(std::uint32_t), true);
+}
+
+void st7789::send_bitmap(draw::rgb565_bitmap const& bm, draw::rect const& r) {
+  this->begin_pixels(r);
+  auto const stride = std::size_t{bm.stride()};
+  auto const row_pixels = static_cast<std::size_t>(r.right - r.left + 1);
+  auto const rows = static_cast<std::size_t>(r.bottom - r.top + 1);
+  auto const* const first =
+      bm.store().data() + (static_cast<std::size_t>(r.top) * stride) + static_cast<std::size_t>(r.left);
+  auto const block = [](draw::rgb565 const* const p, std::size_t const pixels) {
+    return control_block{.transfer_count = dma_encode_transfer_count(static_cast<unsigned>(pixels)),
+                         .read_addr = address(p)};
+  };
+  if (row_pixels == stride) {
+    blocks_[0] = block(first, row_pixels * rows);  // The rows are contiguous.
+    this->start_chain(1U, true);
+    return;
+  }
+  for (auto row = std::size_t{0}; row < rows; ++row) {
+    blocks_[row] = block(first + (row * stride), row_pixels);
+  }
+  this->start_chain(rows, true);
+}
+
+template <typename RowFn>
+void st7789::send_rows(draw::rect const& r, RowFn row_fn) {
+  this->begin_pixels(r);
+  auto const data = static_cast<unsigned>(data_channel_);
+  auto const config = pixel_config(data, cfg_.spi, true, data);  // A channel chained to itself does not chain.
+  dma_channel_set_config(data, &config, false);
+
+  auto const row_pixels = static_cast<std::size_t>(r.right - r.left + 1);
+  assert(row_pixels <= line_buffers_[0].size());
   auto buffer = 0U;
   for (auto y = r.top; y <= r.bottom; ++y) {
     // Fill one buffer while the DMA sends the other.
-    auto const out = std::span{line_buffers_[buffer]}.first(row_bytes);
+    auto const out = std::span{line_buffers_[buffer]}.first(row_pixels);
     row_fn(y, r.left, out);
-    dma_channel_wait_for_finish_blocking(static_cast<unsigned>(dma_channel_));
-    this->start_dma(out);
+    dma_channel_wait_for_finish_blocking(data);
+    dma_channel_transfer_from_buffer_now(data, out.data(), static_cast<std::uint32_t>(out.size()));
     buffer ^= 1U;
   }
-  this->wait_idle();
-  this->deselect();
 }
 
 void st7789::fill(rgb565 const color) {
-  for (auto& buffer : line_buffers_) {
-    for (auto it = buffer.begin(); it != buffer.end();) {
-      *it++ = hi(color.value());
-      *it++ = lo(color.value());
-    }
-  }
-  draw::rect const all{.top = 0, .left = 0, .bottom = height - 1, .right = width - 1};
-  this->set_window(all);
-  this->command(ramwr);
-  this->select();
-  for (auto y = 0U; y < height; ++y) {
-    dma_channel_wait_for_finish_blocking(static_cast<unsigned>(dma_channel_));
-    this->start_dma(line_buffers_[y % 2U]);
-  }
-  this->wait_idle();
-  this->deselect();
+  this->begin_pixels({.top = 0, .left = 0, .bottom = height - 1, .right = width - 1});
+  fill_color_ = color.value();
+  blocks_[0] = control_block{.transfer_count = dma_encode_transfer_count(std::uint32_t{width} * height),
+                             .read_addr = address(&fill_color_)};
+  this->start_chain(1U, false);
 }
 
 namespace {
 
-/// Returns a function that copies a row of an RGB565 bitmap into the display's byte order.
-[[nodiscard]] auto rgb565_rows(draw::rgb565_bitmap const& bm) {
-  return [store = bm.store(), stride = bm.stride()](draw::coordinate const y, draw::coordinate const left,
-                                                    std::span<std::uint8_t> const out) {
-    auto const* src = store.data() + static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(left);
-    auto* dest = out.data();
-    for (auto n = out.size() / 2U; n > 0U; --n) {
-      put_pixel(dest, *src++);
-    }
-  };
-}
-
 /// Returns a function that converts a row of a monochrome bitmap to RGB565.
 [[nodiscard]] auto mono_rows(draw::mono_bitmap const& bm, rgb565 const foreground, rgb565 const background) {
   return [store = bm.store(), stride = bm.stride(), foreground, background](
-             draw::coordinate const y, draw::coordinate const left, std::span<std::uint8_t> const out) {
+             draw::coordinate const y, draw::coordinate const left, std::span<std::uint16_t> const out) {
     auto const* const row = store.data() + static_cast<std::size_t>(y) * stride;
-    auto* dest = out.data();
     auto x = static_cast<unsigned>(left);
-    for (auto n = out.size() / 2U; n > 0U; --n, ++x) {
+    for (auto& pixel : out) {
       auto const bit = static_cast<unsigned>(std::to_underlying(row[x / 8U])) & (0x80U >> (x % 8U));
-      put_pixel(dest, bit != 0U ? foreground : background);
+      pixel = (bit != 0U ? foreground : background).value();
+      ++x;
     }
   };
 }
@@ -348,7 +404,7 @@ void st7789::update(draw::rgb565_bitmap& bm) {
   }
   if (auto const& dirty = bm.dirty()) {
     if (auto const r = clip(*dirty, bm.width(), bm.height())) {
-      this->send_rect(*r, rgb565_rows(bm));
+      this->send_bitmap(bm, *r);
     }
     bm.clean();
   }
@@ -357,7 +413,7 @@ void st7789::update(draw::rgb565_bitmap& bm) {
 void st7789::refresh(draw::rgb565_bitmap& bm) {
   last_full_refresh_us_ = time_us_64();
   if (auto const r = clip(bm.bounds(), bm.width(), bm.height())) {
-    this->send_rect(*r, rgb565_rows(bm));
+    this->send_bitmap(bm, *r);
   }
   bm.clean();
 }
@@ -369,7 +425,7 @@ void st7789::update(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const
   }
   if (auto const& dirty = bm.dirty()) {
     if (auto const r = clip(*dirty, bm.width(), bm.height())) {
-      this->send_rect(*r, mono_rows(bm, foreground, background));
+      this->send_rows(*r, mono_rows(bm, foreground, background));
     }
     bm.clean();
   }
@@ -378,7 +434,7 @@ void st7789::update(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const
 void st7789::refresh(draw::mono_bitmap& bm, rgb565 const foreground, rgb565 const background) {
   last_full_refresh_us_ = time_us_64();
   if (auto const r = clip(bm.bounds(), bm.width(), bm.height())) {
-    this->send_rect(*r, mono_rows(bm, foreground, background));
+    this->send_rows(*r, mono_rows(bm, foreground, background));
   }
   bm.clean();
 }

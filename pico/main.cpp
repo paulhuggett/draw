@@ -220,6 +220,12 @@ int main() {
     sleep_until(next_frame);
     next_frame = delayed_by_us(next_frame, frame_period_us);
 
+    // The display reads the bitmap while it is sent, so the previous frame must have been sent before the bitmap is
+    // changed. Normally it was finished long ago, but a full refresh takes longer than a frame.
+    auto const wait_start = get_absolute_time();
+    display.wait();
+    auto const wait_us = absolute_time_diff_us(wait_start, get_absolute_time());
+
     b.step(bitmap);
     // Once a second, report the frame rate and update time. The text is sent to the display
     // with the ball so that the time this takes is measured too.
@@ -230,10 +236,11 @@ int main() {
       last_report = now;
     }
 
-    // Every update is timed, including the driver's periodic full refresh.
+    // The time spent waiting for the display: starting each update, including the driver's periodic full refresh,
+    // and waiting for the previous one to finish.
     auto const start = get_absolute_time();
     display.update(bitmap);
-    max_update_us = std::max(max_update_us, absolute_time_diff_us(start, get_absolute_time()));
+    max_update_us = std::max(max_update_us, wait_us + absolute_time_diff_us(start, get_absolute_time()));
     ++frames;
   }
 }
