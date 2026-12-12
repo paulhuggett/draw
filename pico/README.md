@@ -47,11 +47,15 @@ display.init();
 
 draw::rgb565_bitmap bitmap{store, pico::st7789::width, pico::st7789::height};
 // ... draw into bitmap ...
-display.update(bitmap);  // Sends only the bitmap's dirty area
+display.update(bitmap);  // Starts sending only the bitmap's dirty area
+// ... other work ...
+display.wait();  // Before drawing into the bitmap again
 ```
+
+The pixels are sent by DMA straight from the bitmap, so `update()` returns as soon as the transfer has started and the program can carry on while the display is updated. The bitmap must not be changed until `wait()` returns. The driver's other functions wait for the transfer themselves.
 
 An `rgb565_bitmap` stores pixels in the display's own 16-bit format, so a 240×240 frame buffer needs 112.5 KiB: half as much as an RGBA bitmap. It is drawn with the same RGBA pens and colours as an `rgba_bitmap`, and translucent colours are blended with the pixels beneath them.
 
-`update()` also accepts a `mono_bitmap` together with foreground and background colours.
+`update()` also accepts a `mono_bitmap` together with foreground and background colours. Its pixels are converted a line at a time, so it returns once the last line has been converted and the bitmap may be changed straight away.
 
 Once a second, `update()` sends the whole bitmap rather than only its dirty area, even if nothing has changed. If a glitch in the connection loses or corrupts some of the data, the display is put right by the next full refresh rather than staying wrong until that part of the bitmap is drawn again. This only happens while the program keeps calling `update()`. A full refresh of the 240×240 display takes about 25 ms at the default SPI clock. Change the interval with `config::full_refresh_interval_ms`, or set it to 0 to turn full refreshes off.
